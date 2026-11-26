@@ -1,4 +1,5 @@
 // @vitest-environment node
+/* global process */
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { initializeApp, getApps } from 'firebase-admin/app'
