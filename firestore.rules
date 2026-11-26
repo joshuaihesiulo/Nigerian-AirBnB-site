@@ -42,6 +42,11 @@ service cloud.firestore {
       }
     }
 
+    // A device may find only its own devices docs (collection-group lookup of its hotel).
+    match /{path=**}/devices/{deviceId} {
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

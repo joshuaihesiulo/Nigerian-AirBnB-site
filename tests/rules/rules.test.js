@@ -6,7 +6,7 @@ import {
   assertFails,
   assertSucceeds,
 } from '@firebase/rules-unit-testing'
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc } from 'firebase/firestore'
+import { doc, getDoc, getDocs, query, where, collectionGroup, setDoc, updateDoc, deleteDoc, collection, addDoc } from 'firebase/firestore'
 
 let env
 
@@ -25,9 +25,9 @@ beforeEach(async () => {
   await env.clearFirestore()
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore()
-    await setDoc(doc(db, 'hotels/h1/devices/u1'), { role: 'reception' })
+    await setDoc(doc(db, 'hotels/h1/devices/u1'), { uid: 'u1', role: 'reception' })
     await setDoc(doc(db, 'hotels/h1/devices/owner1'), { role: 'owner' })
-    await setDoc(doc(db, 'hotels/h2/devices/u2'), { role: 'owner' })
+    await setDoc(doc(db, 'hotels/h2/devices/u2'), { uid: 'u2', role: 'owner' })
     await setDoc(doc(db, 'hotels/h1/rooms/r1'), { number: '101' })
     await setDoc(doc(db, 'hotels/h2/rooms/r1'), { number: '201' })
     await setDoc(doc(db, 'hotels/h1/ledger/l1'), { amountKobo: 100 })
@@ -77,6 +77,31 @@ describe('firestore rules', () => {
       await deleteDoc(doc(ctx.firestore(), 'hotels/h1/devices/u1'))
     })
     await assertFails(getDoc(doc(db, 'hotels/h1/rooms/r1')))
+  })
+
+  it('lets a device find its own devices doc by collection group', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const snap = await assertSucceeds(getDocs(query(collectionGroup(db, 'devices'), where('uid', '==', 'u1'))))
+    expect(snap.size).toBe(1)
+    expect(snap.docs[0].ref.parent.parent.id).toBe('h1')
+  })
+
+  it('denies a collection-group lookup of another uid devices doc', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(getDocs(query(collectionGroup(db, 'devices'), where('uid', '==', 'u2'))))
+  })
+
+  it('denies an unfiltered collection-group devices listing and unauthenticated lookup', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(getDocs(collectionGroup(db, 'devices')))
+    const anon = env.unauthenticatedContext().firestore()
+    await assertFails(getDocs(query(collectionGroup(anon, 'devices'), where('uid', '==', 'u1'))))
+  })
+
+  it('still denies hotel A reading hotel B after the collection-group rule', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(getDoc(doc(db, 'hotels/h2/devices/u2')))
+    await assertFails(getDoc(doc(db, 'hotels/h2/rooms/r1')))
   })
 
   it('denies everything outside hotels by default', async () => {

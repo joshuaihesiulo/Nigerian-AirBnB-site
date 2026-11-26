@@ -27,7 +27,7 @@ try {
 }
 
 await db.doc(`hotels/${args.hotel}/devices/${user.uid}`).set(
-  { role: args.role, enrolledAt: FieldValue.serverTimestamp(), label: args.label || args.email },
+  { uid: user.uid, role: args.role, enrolledAt: FieldValue.serverTimestamp(), label: args.label || args.email },
   { merge: true },
 )
 

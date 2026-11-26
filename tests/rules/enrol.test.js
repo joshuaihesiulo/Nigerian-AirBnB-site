@@ -22,6 +22,7 @@ describe('enrol-device', () => {
     expect(snap.exists).toBe(true)
     expect(snap.data().role).toBe('reception')
     expect(snap.data().enrolledAt).toBeTruthy()
+    expect(snap.data().uid).toBe(user.uid)
   })
 
   it('is idempotent for an existing email', async () => {
