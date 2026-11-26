@@ -1,0 +1,86 @@
+// @vitest-environment node
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
+import { readFileSync } from 'node:fs'
+import {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} from '@firebase/rules-unit-testing'
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc } from 'firebase/firestore'
+
+let env
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-solace-rules',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
+  })
+})
+
+afterAll(async () => {
+  await env.cleanup()
+})
+
+beforeEach(async () => {
+  await env.clearFirestore()
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore()
+    await setDoc(doc(db, 'hotels/h1/devices/u1'), { role: 'reception' })
+    await setDoc(doc(db, 'hotels/h1/devices/owner1'), { role: 'owner' })
+    await setDoc(doc(db, 'hotels/h2/devices/u2'), { role: 'owner' })
+    await setDoc(doc(db, 'hotels/h1/rooms/r1'), { number: '101' })
+    await setDoc(doc(db, 'hotels/h2/rooms/r1'), { number: '201' })
+    await setDoc(doc(db, 'hotels/h1/ledger/l1'), { amountKobo: 100 })
+    await setDoc(doc(db, 'hotels/h1/staff/s1'), { name: 'A' })
+  })
+})
+
+describe('firestore rules', () => {
+  it('lets a device of h1 read its own hotel rooms', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(getDoc(doc(db, 'hotels/h1/rooms/r1')))
+  })
+
+  it('denies a device of h1 reading hotel h2 (wrong-hotel read)', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(getDoc(doc(db, 'hotels/h2/rooms/r1')))
+  })
+
+  it('denies unauthenticated reads', async () => {
+    const db = env.unauthenticatedContext().firestore()
+    await assertFails(getDoc(doc(db, 'hotels/h1/rooms/r1')))
+  })
+
+  it('allows ledger create, denies update and delete', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(addDoc(collection(db, 'hotels/h1/ledger'), { amountKobo: 5000 }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/ledger/l1'), { amountKobo: 1 }))
+    await assertFails(deleteDoc(doc(db, 'hotels/h1/ledger/l1')))
+  })
+
+  it('denies a receptionist writing staff, allows an owner', async () => {
+    const rec = env.authenticatedContext('u1').firestore()
+    await assertFails(setDoc(doc(rec, 'hotels/h1/staff/s2'), { name: 'B' }))
+    const owner = env.authenticatedContext('owner1').firestore()
+    await assertSucceeds(setDoc(doc(owner, 'hotels/h1/staff/s2'), { name: 'B' }))
+  })
+
+  it('denies a receptionist writing devices', async () => {
+    const rec = env.authenticatedContext('u1').firestore()
+    await assertFails(setDoc(doc(rec, 'hotels/h1/devices/u3'), { role: 'owner' }))
+  })
+
+  it('locks a device out once its devices doc is deleted (revoked device)', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(getDoc(doc(db, 'hotels/h1/rooms/r1')))
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), 'hotels/h1/devices/u1'))
+    })
+    await assertFails(getDoc(doc(db, 'hotels/h1/rooms/r1')))
+  })
+
+  it('denies everything outside hotels by default', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(getDoc(doc(db, 'other/x')))
+  })
+})

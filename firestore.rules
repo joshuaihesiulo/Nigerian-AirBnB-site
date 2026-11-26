@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // The caller must have an enrolled device doc under this hotel.
+    function deviceOk(hotelId) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/hotels/$(hotelId)/devices/$(request.auth.uid));
+    }
+
+    function deviceRole(hotelId) {
+      return get(/databases/$(database)/documents/hotels/$(hotelId)/devices/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin(hotelId) {
+      return deviceOk(hotelId) && (deviceRole(hotelId) == 'owner' || deviceRole(hotelId) == 'founder');
+    }
+
+    match /hotels/{hotelId} {
+      allow read: if deviceOk(hotelId);
+      allow write: if isAdmin(hotelId);
+
+      // Posted money records are append-only.
+      match /ledger/{entryId} {
+        allow read: if deviceOk(hotelId);
+        allow create: if deviceOk(hotelId);
+        allow update, delete: if false;
+      }
+
+      match /devices/{uid} {
+        allow read: if deviceOk(hotelId);
+        allow write: if isAdmin(hotelId);
+      }
+
+      match /staff/{staffId} {
+        allow read: if deviceOk(hotelId);
+        allow write: if isAdmin(hotelId);
+      }
+
+      match /{sub}/{docId=**} {
+        allow read, write: if deviceOk(hotelId) && sub != 'ledger' && sub != 'devices' && sub != 'staff';
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
