@@ -22,3 +22,10 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Firebase
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+service-account*.json
+.firebaserc
