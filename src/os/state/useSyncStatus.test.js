@@ -305,3 +305,84 @@ describe('listener errors', () => {
     expect(result.current.state).toBe('synced')
   })
 })
+
+describe('review fixes (2026-11-27)', () => {
+  it('a session reset forgets writes that may never settle, and ignores their late settle', async () => {
+    const { result } = renderHook(() => useSyncStatus())
+    const stuck = deferred()
+    act(() => {
+      trackWrite(stuck.promise)
+    })
+    expect(result.current.pendingWrites).toBe(1)
+    act(() => resetSyncSession())
+    expect(result.current.pendingWrites).toBe(0)
+    const fresh = deferred()
+    act(() => {
+      trackWrite(fresh.promise)
+    })
+    await act(async () => {
+      stuck.resolve()
+      await stuck.promise
+    })
+    // The old write settling must not cancel the new session's write.
+    expect(result.current.pendingWrites).toBe(1)
+  })
+
+  it('shows the waiting count together with the no-access message', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportSnapshot('rooms', { fromCache: false, hasPendingWrites: true, pendingDocs: 2 })
+      reportListenerError('staff', 'permission-denied')
+    })
+    expect(result.current.state).toBe('error')
+    expect(result.current.label).toBe('This device cannot reach the hotel data. 2 changes waiting')
+  })
+
+  it('retries the pending-writes check after it is rejected', async () => {
+    vi.useFakeTimers()
+    h.waits = []
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => startSyncWatch({ name: 'db' }))
+    expect(h.waits).toHaveLength(1)
+    await act(async () => {
+      h.waits[0].reject(new Error('terminated'))
+      await Promise.resolve()
+    })
+    expect(result.current.state).toBe('saving')
+    await act(async () => {
+      vi.advanceTimersByTime(5000)
+    })
+    expect(h.waits).toHaveLength(2)
+    await act(async () => {
+      h.waits[1].resolve()
+      await Promise.resolve()
+    })
+    act(() => {
+      registerListener('rooms')
+      reportSnapshot('rooms', server)
+    })
+    expect(result.current.state).toBe('synced')
+  })
+
+  it('a listener dropped with pending writes after sign-out stays unconfirmed until the next session confirms', async () => {
+    h.waits = []
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      resetSyncSession()
+      reportSnapshot('rooms', { fromCache: false, hasPendingWrites: true, pendingDocs: 1 })
+      dropListener('rooms')
+    })
+    expect(result.current.state).toBe('saving')
+    expect(result.current.label).toBe('Saved on this phone')
+    act(() => startSyncWatch({ name: 'db' }))
+    await act(async () => {
+      h.waits[h.waits.length - 1].resolve()
+      await Promise.resolve()
+    })
+    act(() => {
+      registerListener('rooms2')
+      reportSnapshot('rooms2', server)
+    })
+    expect(result.current.state).toBe('synced')
+  })
+})

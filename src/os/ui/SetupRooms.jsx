@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { addDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { roomDoc, roomTypesCol } from '../firebase/refs'
 import { useSession } from '../state/SessionContext'
@@ -249,7 +249,14 @@ export function SetupRooms() {
   const { hotelId, staff } = useSession()
   const allowed = isManagerRole(staff?.role)
   const { rooms, loading: roomsLoading, fromCache } = useRooms(allowed ? hotelId : null)
-  const roomsReady = !roomsLoading && fromCache === false
+  // Once the server has confirmed the room list for this hotel, stay ready through a
+  // brief connection drop: the cached list is complete, so the duplicate check still holds.
+  const serverNow = !roomsLoading && fromCache === false
+  const [confirmedFor, setConfirmedFor] = useState(null)
+  useEffect(() => {
+    if (serverNow && hotelId) setConfirmedFor(hotelId)
+  }, [serverNow, hotelId])
+  const roomsReady = serverNow || (hotelId != null && confirmedFor === hotelId)
   const { types } = useRoomTypes(allowed ? hotelId : null)
 
   return (

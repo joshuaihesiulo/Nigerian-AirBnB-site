@@ -87,6 +87,18 @@ describe('SetupRooms', () => {
     expect(h.setDoc).not.toHaveBeenCalled()
   })
 
+  it('stays enabled through a brief drop to cache after the server answered', () => {
+    const { rerender } = render(<SetupRooms />)
+    expect(screen.getByLabelText('Room number')).not.toBeDisabled()
+    h.rooms = { ...h.rooms, fromCache: true }
+    rerender(<SetupRooms />)
+    expect(screen.getByLabelText('Room number')).not.toBeDisabled()
+    // A different hotel must be confirmed again.
+    h.session = { ...h.session, hotelId: 'h2' }
+    rerender(<SetupRooms />)
+    expect(screen.getByLabelText('Room number')).toBeDisabled()
+  })
+
   it('enables the add-room form once the server answered', () => {
     render(<SetupRooms />)
     expect(screen.getByLabelText('Room number')).not.toBeDisabled()

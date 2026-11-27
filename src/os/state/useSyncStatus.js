@@ -16,6 +16,7 @@ let inFlight = 0
 let unconfirmed = false
 let watchDb = null
 let watchToken = 0
+let sessionEpoch = 0
 let version = 0
 
 function emit() {
@@ -25,19 +26,27 @@ function emit() {
 
 // Mark the write queue unconfirmed until Firestore says every queued write reached
 // the server. A newer arm (or a session reset) makes an older answer irrelevant.
+const WATCH_RETRY_MS = 5000
+
 function armWatch() {
+  // Always mark unconfirmed: a dropped listener's writes are still queued. With no
+  // session watch yet, startSyncWatch arms a fresh check when the session is ready.
   unconfirmed = true
   if (!watchDb) return
   const token = ++watchToken
-  waitForPendingWrites(watchDb).then(
+  const db = watchDb
+  waitForPendingWrites(db).then(
     () => {
       if (token !== watchToken) return
       unconfirmed = false
       emit()
     },
     () => {
-      // Rejected (user changed or Firestore terminated): stay unconfirmed until
-      // the session is reset or a new watch starts.
+      // Rejected (user changed or Firestore terminated): stay unconfirmed and ask
+      // again later. A session reset or newer arm changes the token and stops this.
+      setTimeout(() => {
+        if (token === watchToken && watchDb === db) armWatch()
+      }, WATCH_RETRY_MS)
     },
   )
 }
@@ -103,8 +112,11 @@ export function dropListener(id) {
  */
 export function trackWrite(promise) {
   inFlight += 1
+  const epoch = sessionEpoch
   emit()
   const done = () => {
+    // A write from an earlier session (e.g. before a revoke) was already forgotten.
+    if (epoch !== sessionEpoch) return
     inFlight = Math.max(0, inFlight - 1)
     emit()
   }
@@ -116,6 +128,9 @@ export function trackWrite(promise) {
 export function resetSyncSession() {
   listeners.clear()
   lastSyncedAt = null
+  // Writes of a terminated session may never settle; do not carry them over.
+  inFlight = 0
+  sessionEpoch += 1
   unconfirmed = false
   watchDb = null
   watchToken += 1
@@ -163,7 +178,11 @@ export function computeSyncStatus(now = Date.now()) {
   const online = navigator.onLine !== false
   const base = { pendingWrites, lastSyncedAt }
 
-  if (anyDenied) return { ...base, state: 'error', label: t('sync.noAccess') }
+  if (anyDenied) {
+    const label =
+      pendingWrites > 0 ? t('sync.noAccessWaiting', { count: pendingWrites }) : t('sync.noAccess')
+    return { ...base, state: 'error', label }
+  }
   if (pendingWrites > 0) {
     const key = pendingWrites === 1 ? 'sync.waitingOne' : 'sync.waitingMany'
     return { ...base, state: 'saving', label: t(key, { count: pendingWrites }) }
