@@ -16,6 +16,11 @@ service cloud.firestore {
       return deviceOk(hotelId) && (deviceRole(hotelId) == 'owner' || deviceRole(hotelId) == 'founder');
     }
 
+    // The six room statuses (src/os/domain/roomStatus.js ROOM_STATUSES).
+    function validStatus(s) {
+      return s in ['vacant_clean', 'occupied', 'dirty', 'cleaning', 'inspected', 'out_of_order'];
+    }
+
     match /hotels/{hotelId} {
       allow read: if deviceOk(hotelId);
       allow write: if isAdmin(hotelId);
@@ -38,12 +43,30 @@ service cloud.firestore {
       }
 
       match /rooms/{roomId} {
-        allow read, write: if deviceOk(hotelId);
+        allow read: if deviceOk(hotelId);
+        // A create rule only applies when the doc does not exist yet, so a setDoc
+        // over an existing room is judged by the update rule below.
+        allow create: if deviceOk(hotelId);
+        // Staff may change a room's status, never its number, floor or type.
+        allow update: if deviceOk(hotelId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'updatedAt', 'updatedBy'])
+          && validStatus(request.resource.data.status);
+        allow delete: if isAdmin(hotelId);
 
-        // Room status history is append-only, like the ledger.
+        // Room status history is append-only, like the ledger. Each entry is
+        // stamped by the server and tied to the device that wrote it.
         match /history/{entryId} {
           allow read: if deviceOk(hotelId);
-          allow create: if deviceOk(hotelId);
+          allow create: if deviceOk(hotelId)
+            && request.resource.data.keys()
+                 .hasOnly(['from', 'to', 'staffId', 'at', 'clientAt', 'deviceId'])
+            && request.resource.data.at == request.time
+            && request.resource.data.deviceId == request.auth.uid
+            && validStatus(request.resource.data.from)
+            && validStatus(request.resource.data.to)
+            && request.resource.data.staffId is string
+            && request.resource.data.clientAt is int;
           allow update, delete: if false;
         }
       }

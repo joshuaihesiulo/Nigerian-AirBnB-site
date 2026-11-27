@@ -6,9 +6,34 @@ import {
   assertFails,
   assertSucceeds,
 } from '@firebase/rules-unit-testing'
-import { doc, getDoc, getDocs, query, where, collectionGroup, setDoc, updateDoc, deleteDoc, collection, addDoc } from 'firebase/firestore'
+import {
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+  collectionGroup,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  collection,
+  addDoc,
+  serverTimestamp,
+  Timestamp,
+} from 'firebase/firestore'
 
 let env
+
+// A valid room history entry written by device u1; override fields per test.
+const history = (over = {}) => ({
+  from: 'occupied',
+  to: 'dirty',
+  staffId: 's1',
+  at: serverTimestamp(),
+  clientAt: Date.now(),
+  deviceId: 'u1',
+  ...over,
+})
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({
@@ -28,7 +53,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'hotels/h1/devices/u1'), { uid: 'u1', role: 'reception' })
     await setDoc(doc(db, 'hotels/h1/devices/owner1'), { role: 'owner' })
     await setDoc(doc(db, 'hotels/h2/devices/u2'), { uid: 'u2', role: 'owner' })
-    await setDoc(doc(db, 'hotels/h1/rooms/r1'), { number: '101' })
+    await setDoc(doc(db, 'hotels/h1/rooms/r1'), { number: '101', floor: 1, typeId: 'std', status: 'occupied' })
     await setDoc(doc(db, 'hotels/h2/rooms/r1'), { number: '201' })
     await setDoc(doc(db, 'hotels/h1/ledger/l1'), { amountKobo: 100 })
     await setDoc(doc(db, 'hotels/h1/staff/s1'), { name: 'A' })
@@ -106,10 +131,90 @@ describe('firestore rules', () => {
 
   it('lets an enrolled device update a room status and create a history entry', async () => {
     const db = env.authenticatedContext('u1').firestore()
-    await assertSucceeds(updateDoc(doc(db, 'hotels/h1/rooms/r1'), { status: 'dirty' }))
     await assertSucceeds(
-      addDoc(collection(db, 'hotels/h1/rooms/r1/history'), { from: 'occupied', to: 'dirty', staffId: 's1', deviceId: 'u1' }),
+      updateDoc(doc(db, 'hotels/h1/rooms/r1'), { status: 'dirty', updatedAt: serverTimestamp(), updatedBy: 's1' }),
     )
+    await assertSucceeds(addDoc(collection(db, 'hotels/h1/rooms/r1/history'), history()))
+  })
+
+  it('denies a room update that changes number, floor or type', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(updateDoc(doc(db, 'hotels/h1/rooms/r1'), { number: '999' }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/rooms/r1'), { floor: 9 }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/rooms/r1'), { typeId: 'suite', status: 'dirty' }))
+    const owner = env.authenticatedContext('owner1').firestore()
+    await assertFails(updateDoc(doc(owner, 'hotels/h1/rooms/r1'), { number: '999' }))
+  })
+
+  it('denies a room update to a status outside the six', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(updateDoc(doc(db, 'hotels/h1/rooms/r1'), { status: 'clean' }))
+  })
+
+  it('treats a setDoc over an existing room as an update: a new number is denied', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(
+      setDoc(doc(db, 'hotels/h1/rooms/r1'), { number: '102', floor: 1, typeId: 'std', status: 'vacant_clean' }),
+    )
+  })
+
+  it('lets an enrolled device create a new room', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(
+      setDoc(doc(db, 'hotels/h1/rooms/102'), { number: '102', floor: 1, typeId: 'std', status: 'vacant_clean' }),
+    )
+  })
+
+  it('denies room delete by reception, allows it by the owner', async () => {
+    const rec = env.authenticatedContext('u1').firestore()
+    await assertFails(deleteDoc(doc(rec, 'hotels/h1/rooms/r1')))
+    const owner = env.authenticatedContext('owner1').firestore()
+    await assertSucceeds(deleteDoc(doc(owner, 'hotels/h1/rooms/r1')))
+  })
+
+  it('denies a history entry with a forged deviceId', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(addDoc(collection(db, 'hotels/h1/rooms/r1/history'), history({ deviceId: 'owner1' })))
+  })
+
+  it('denies a history entry whose at is not the request time', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(
+      addDoc(collection(db, 'hotels/h1/rooms/r1/history'), history({ at: Timestamp.fromMillis(Date.now() - 3600000) })),
+    )
+    await assertFails(addDoc(collection(db, 'hotels/h1/rooms/r1/history'), history({ at: Date.now() })))
+  })
+
+  it('denies a history entry with an extra field', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(addDoc(collection(db, 'hotels/h1/rooms/r1/history'), history({ note: 'x' })))
+  })
+
+  it('denies a history entry with a bad status', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(addDoc(collection(db, 'hotels/h1/rooms/r1/history'), history({ to: 'clean' })))
+    await assertFails(addDoc(collection(db, 'hotels/h1/rooms/r1/history'), history({ from: 'nope' })))
+  })
+
+  it('denies a history entry with a missing or non-integer clientAt', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const noClientAt = history()
+    delete noClientAt.clientAt
+    await assertFails(addDoc(collection(db, 'hotels/h1/rooms/r1/history'), noClientAt))
+    await assertFails(addDoc(collection(db, 'hotels/h1/rooms/r1/history'), history({ clientAt: 1.5 })))
+    await assertFails(addDoc(collection(db, 'hotels/h1/rooms/r1/history'), history({ clientAt: '1' })))
+  })
+
+  it('still protects ledger, staff and devices after the room rule change', async () => {
+    const rec = env.authenticatedContext('u1').firestore()
+    await assertFails(updateDoc(doc(rec, 'hotels/h1/ledger/l1'), { amountKobo: 1 }))
+    await assertFails(deleteDoc(doc(rec, 'hotels/h1/ledger/l1')))
+    await assertFails(updateDoc(doc(rec, 'hotels/h1/staff/s1'), { name: 'Z' }))
+    await assertFails(deleteDoc(doc(rec, 'hotels/h1/staff/s1')))
+    await assertFails(updateDoc(doc(rec, 'hotels/h1/devices/u1'), { role: 'owner' }))
+    await assertFails(setDoc(doc(rec, 'hotels/h1/devices/u9'), { uid: 'u9', role: 'owner' }))
+    const owner = env.authenticatedContext('owner1').firestore()
+    await assertFails(updateDoc(doc(owner, 'hotels/h1/ledger/l1'), { amountKobo: 1 }))
   })
 
   it('room history is create-only: update and delete are denied', async () => {

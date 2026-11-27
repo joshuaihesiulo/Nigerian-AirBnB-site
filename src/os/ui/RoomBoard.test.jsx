@@ -89,3 +89,92 @@ describe('RoomBoard', () => {
     expect(h.setRoomStatus).toHaveBeenCalledWith('h1', '101', 'dirty', 'rec', { from: 'occupied', role: 'reception' })
   })
 })
+
+describe('RoomBoard errors', () => {
+  const managerOnDirty = () => {
+    h.session = { hotelId: 'h1', staff: { id: 'mgr', name: 'Bo', role: 'manager' } }
+    h.rooms.rooms[0].status = 'dirty'
+  }
+
+  it.each([
+    ['notAllowed', 'Your role cannot make that status change.'],
+    ['badTransition', 'That status change is not allowed for this room.'],
+    ['noRoom', 'That room no longer exists.'],
+    ['unavailable', 'Could not save the status change. Try again.'],
+  ])('a %s rejection shows its board.error message', async (code, text) => {
+    managerOnDirty()
+    h.setRoomStatus.mockImplementationOnce(async () => {
+      throw Object.assign(new Error(code), { code })
+    })
+    renderBoard()
+    fireEvent.click(screen.getAllByRole('button', { name: /^Room / })[0])
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Out of order' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+  })
+})
+
+describe('RoomBoard dialog accessibility', () => {
+  const openFirst = () => {
+    const tile = screen.getAllByRole('button', { name: /^Room / })[0]
+    tile.focus()
+    fireEvent.click(tile)
+    return tile
+  }
+
+  it('moves focus to the first button when the sheet opens', () => {
+    h.session = { hotelId: 'h1', staff: { id: 'mgr', name: 'Bo', role: 'manager' } }
+    h.rooms.rooms[0].status = 'dirty'
+    renderBoard()
+    openFirst()
+    const sheet = screen.getByRole('dialog')
+    expect(within(sheet).getByRole('button', { name: 'Being cleaned' })).toHaveFocus()
+  })
+
+  it('traps Tab inside the sheet in both directions', () => {
+    h.session = { hotelId: 'h1', staff: { id: 'mgr', name: 'Bo', role: 'manager' } }
+    h.rooms.rooms[0].status = 'dirty'
+    renderBoard()
+    openFirst()
+    const sheet = screen.getByRole('dialog')
+    const first = within(sheet).getByRole('button', { name: 'Being cleaned' })
+    const last = within(sheet).getByRole('button', { name: 'Cancel' })
+    last.focus()
+    fireEvent.keyDown(last, { key: 'Tab' })
+    expect(first).toHaveFocus()
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })
+    expect(last).toHaveFocus()
+  })
+
+  it('makes the background inert while open and restores focus to the tile on close', () => {
+    const { container } = renderBoard()
+    const tile = openFirst()
+    expect(container).toHaveAttribute('inert')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(container).not.toHaveAttribute('inert')
+    expect(tile).toHaveFocus()
+  })
+
+  it('Escape closes the sheet and restores focus', () => {
+    renderBoard()
+    const tile = openFirst()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(tile).toHaveFocus()
+  })
+
+  it('closes the sheet with a notice when the open room disappears', () => {
+    const { rerender, container } = renderBoard()
+    openFirst()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    h.rooms = { ...h.rooms, rooms: h.rooms.rooms.slice(1) }
+    rerender(
+      <MemoryRouter>
+        <RoomBoard />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('That room was removed, so its sheet was closed.')
+    expect(container).not.toHaveAttribute('inert')
+  })
+})

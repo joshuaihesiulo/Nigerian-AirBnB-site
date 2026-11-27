@@ -64,7 +64,21 @@ describe('OsShell session gate', () => {
     h.session = { status, staff: null }
     renderShell()
     expect(screen.getByText(text)).toBeInTheDocument()
+    // No protected content: no child route, nav, sync bar, staff name or Lock.
     expect(screen.queryByText('BOARD_CHILD')).toBeNull()
+    expect(screen.queryByRole('navigation')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Board' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Setup' })).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Lock' })).toBeNull()
+  })
+
+  it.each(['signedOut', 'revoked', 'locked'])('status %s hides protected content even with a hotel and staff', (status) => {
+    h.session = { ...ready('owner'), status }
+    renderShell()
+    expect(screen.queryByText('BOARD_CHILD')).toBeNull()
+    expect(screen.queryByRole('navigation')).toBeNull()
+    expect(screen.queryByText('Signed in as Ada')).toBeNull()
   })
 
   it('ready without staff shows the PIN switcher', () => {

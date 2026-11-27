@@ -1,12 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const h = vi.hoisted(() => ({ batches: [], nextId: 0, staffDocs: {}, roomDocs: {} }))
+const h = vi.hoisted(() => ({ batches: [], nextId: 0, staffDocs: {}, roomDocs: {}, cacheMiss: new Set(), tracked: [] }))
 
 vi.mock('../firebase/client', () => ({ db: { name: 'db' }, auth: { currentUser: { uid: 'dev1' } } }))
 vi.mock('../firebase/refs', () => ({
   roomDoc: (hotelId, roomId) => ({ kind: 'room', path: `hotels/${hotelId}/rooms/${roomId}`, id: roomId }),
   roomHistoryCol: (hotelId, roomId) => ({ kind: 'col', path: `hotels/${hotelId}/rooms/${roomId}/history` }),
   staffCol: (hotelId) => ({ kind: 'col', path: `hotels/${hotelId}/staff` }),
+}))
+vi.mock('./useSyncStatus', () => ({
+  trackWrite: (p) => {
+    h.tracked.push(p)
+    return p
+  },
 }))
 vi.mock('firebase/firestore', () => ({
   doc: (col, id) => {
@@ -17,6 +23,11 @@ vi.mock('firebase/firestore', () => ({
     const d = h.staffDocs[ref.path] ?? h.roomDocs[ref.path]
     return { exists: () => !!d, data: () => d }
   }),
+  getDocFromCache: vi.fn(async (ref) => {
+    if (h.cacheMiss.has(ref.path)) throw Object.assign(new Error('not in cache'), { code: 'unavailable' })
+    const d = h.roomDocs[ref.path]
+    return { exists: () => !!d, data: () => d }
+  }),
   serverTimestamp: () => 'SERVER_TS',
   writeBatch: () => {
     const ops = []
@@ -24,7 +35,11 @@ vi.mock('firebase/firestore', () => ({
       ops,
       update: (ref, data) => ops.push({ type: 'update', path: ref.path, data }),
       set: (ref, data) => ops.push({ type: 'set', path: ref.path, data }),
-      commit: vi.fn(async () => {}),
+      commitPromise: null,
+      commit: vi.fn(() => {
+        batch.commitPromise = Promise.resolve()
+        return batch.commitPromise
+      }),
     }
     h.batches.push(batch)
     return batch
@@ -39,6 +54,8 @@ import { setRoomStatus, allowedTargets, roleAllows } from './roomActions'
 beforeEach(() => {
   h.batches = []
   h.nextId = 0
+  h.cacheMiss = new Set()
+  h.tracked = []
   h.staffDocs = {
     'hotels/h1/staff/rec': { role: 'reception' },
     'hotels/h1/staff/mgr': { role: 'manager' },
@@ -63,7 +80,14 @@ describe('setRoomStatus', () => {
     })
     expect(hist.type).toBe('set')
     expect(hist.path).toMatch(/^hotels\/h1\/rooms\/101\/history\//)
-    expect(hist.data).toEqual({ from: 'occupied', to: 'dirty', staffId: 'rec', at: 'SERVER_TS', deviceId: 'dev1' })
+    expect(hist.data).toEqual({
+      from: 'occupied',
+      to: 'dirty',
+      staffId: 'rec',
+      at: 'SERVER_TS',
+      clientAt: expect.any(Number),
+      deviceId: 'dev1',
+    })
     expect(h.batches[0].commit).toHaveBeenCalledTimes(1)
   })
 
@@ -92,6 +116,36 @@ describe('setRoomStatus', () => {
   it('uses the caller supplied from and role without reading', async () => {
     await setRoomStatus('h1', '101', 'vacant_clean', 'rec', { from: 'cleaning', role: 'reception' })
     expect(h.batches[0].ops[1].data).toMatchObject({ from: 'cleaning', to: 'vacant_clean' })
+  })
+})
+
+describe('setRoomStatus hardening', () => {
+  it('stamps history with clientAt from the device clock and at from the server', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1764230400000)
+    await setRoomStatus('h1', '101', 'dirty', 'rec')
+    const hist = h.batches[0].ops[1].data
+    expect(hist.clientAt).toBe(1764230400000)
+    expect(hist.at).toBe('SERVER_TS')
+    Date.now.mockRestore()
+  })
+
+  it('wraps the commit in trackWrite so the sync status counts it', async () => {
+    await setRoomStatus('h1', '101', 'dirty', 'rec')
+    expect(h.tracked).toHaveLength(1)
+    expect(h.tracked[0]).toBe(h.batches[0].commitPromise)
+  })
+
+  it('with opts.from, still throws noRoom when the cache knows the room is gone', async () => {
+    await expect(
+      setRoomStatus('h1', 'gone', 'dirty', 'rec', { from: 'occupied', role: 'reception' }),
+    ).rejects.toMatchObject({ code: 'noRoom' })
+    expect(h.batches).toHaveLength(0)
+  })
+
+  it('with opts.from, a cache miss (could not check) does not block the write', async () => {
+    h.cacheMiss.add('hotels/h1/rooms/102')
+    await setRoomStatus('h1', '102', 'dirty', 'rec', { from: 'occupied', role: 'reception' })
+    expect(h.batches).toHaveLength(1)
   })
 })
 
