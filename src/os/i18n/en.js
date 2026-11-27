@@ -25,4 +25,10 @@ export default {
   'revoked.body':
     'This device no longer has access to the hotel. Saved data on this device has been cleared. Contact the Solace team to enrol it again.',
   'revoked.reload': 'Start again',
+  'sync.savedOnPhone': 'Saved on this phone',
+  'sync.waitingOne': '1 change waiting',
+  'sync.waitingMany': '{count} changes waiting',
+  'sync.justNow': 'Synced just now',
+  'sync.minutesAgo': 'Synced {minutes} min ago',
+  'sync.hoursAgo': 'Synced {hours} h ago',
 }
