@@ -2,7 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
-const h = vi.hoisted(() => ({ session: null }))
+const h = vi.hoisted(() => ({ session: null, start: vi.fn(), reset: vi.fn() }))
+
+vi.mock('../firebase/client', () => ({ db: { name: 'db' } }))
+vi.mock('../state/useSyncStatus', async (importOriginal) => {
+  const real = await importOriginal()
+  return {
+    ...real,
+    startSyncWatch: (...args) => h.start(...args),
+    resetSyncSession: (...args) => h.reset(...args),
+  }
+})
 
 vi.mock('../state/SessionContext', () => ({
   SessionProvider: ({ children }) => <>{children}</>,
@@ -14,16 +24,16 @@ vi.mock('./RevokedScreen', () => ({ RevokedScreen: () => <p>REVOKED</p> }))
 
 import { OsShell } from './OsShell'
 
-const renderShell = () =>
-  render(
-    <MemoryRouter initialEntries={['/host/os/board']}>
-      <Routes>
-        <Route path="/host/os" element={<OsShell />}>
-          <Route path="board" element={<p>BOARD_CHILD</p>} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
-  )
+const tree = () => (
+  <MemoryRouter initialEntries={['/host/os/board']}>
+    <Routes>
+      <Route path="/host/os" element={<OsShell />}>
+        <Route path="board" element={<p>BOARD_CHILD</p>} />
+      </Route>
+    </Routes>
+  </MemoryRouter>
+)
+const renderShell = () => render(tree())
 
 const ready = (role) => ({
   status: 'ready',
@@ -34,6 +44,8 @@ const ready = (role) => ({
 
 beforeEach(() => {
   h.session = null
+  h.start.mockClear()
+  h.reset.mockClear()
 })
 
 describe('OsShell session gate', () => {
@@ -76,5 +88,36 @@ describe('OsShell session gate', () => {
     expect(screen.getByRole('link', { name: 'Setup' })).toHaveAttribute('href', '/host/os/setup')
     fireEvent.click(screen.getByRole('button', { name: 'Lock' }))
     expect(h.session.lock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('OsShell sync session', () => {
+  it('starts the sync watch once when the session is ready', () => {
+    h.session = ready('reception')
+    const { rerender } = renderShell()
+    expect(h.start).toHaveBeenCalledTimes(1)
+    expect(h.start).toHaveBeenCalledWith({ name: 'db' })
+    h.session = { ...h.session, status: 'locked', staff: null }
+    rerender(tree())
+    // Locking keeps the same device session: no reset, no second watch.
+    expect(h.start).toHaveBeenCalledTimes(1)
+    expect(h.reset).not.toHaveBeenCalled()
+  })
+
+  it.each(['signedOut', 'revoked'])('resets the sync session on %s', (status) => {
+    h.session = ready('reception')
+    const { rerender } = renderShell()
+    h.session = { status, hotelId: null, staff: null }
+    rerender(tree())
+    expect(h.reset).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets and restarts the sync session when the hotel changes', () => {
+    h.session = ready('reception')
+    const { rerender } = renderShell()
+    h.session = { ...ready('reception'), hotelId: 'h2' }
+    rerender(tree())
+    expect(h.reset).toHaveBeenCalledTimes(1)
+    expect(h.start).toHaveBeenCalledTimes(2)
   })
 })

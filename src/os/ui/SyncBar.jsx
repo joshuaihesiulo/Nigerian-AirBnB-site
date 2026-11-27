@@ -5,6 +5,7 @@ const DOT = {
   synced: 'bg-gray-400',
   saving: 'bg-primary-500',
   offline: 'border border-gray-500 bg-white',
+  error: 'bg-primary-700',
 }
 
 export function SyncBar() {

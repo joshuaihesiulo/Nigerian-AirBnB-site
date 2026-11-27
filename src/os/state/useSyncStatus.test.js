@@ -1,13 +1,53 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useSyncStatus, reportSnapshot, dropListener, resetSyncStore } from './useSyncStatus'
+
+const h = vi.hoisted(() => ({ waits: [] }))
+
+vi.mock('firebase/firestore', () => ({
+  waitForPendingWrites: vi.fn(() => {
+    let resolve
+    let reject
+    const promise = new Promise((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    h.waits.push({ resolve, reject })
+    return promise
+  }),
+}))
+
+import {
+  useSyncStatus,
+  reportSnapshot,
+  registerListener,
+  reportListenerError,
+  dropListener,
+  resetSyncStore,
+  resetSyncSession,
+  trackWrite,
+  startSyncWatch,
+} from './useSyncStatus'
 
 function setOnline(value) {
   Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => value })
 }
 
+const server = { fromCache: false, hasPendingWrites: false, pendingDocs: 0 }
+const cached = { fromCache: true, hasPendingWrites: false, pendingDocs: 0 }
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 beforeEach(() => {
   resetSyncStore()
+  h.waits = []
   setOnline(true)
 })
 afterEach(() => vi.useRealTimers())
@@ -23,7 +63,7 @@ describe('useSyncStatus', () => {
   it('counts pending writes and never says Synced while any are waiting', () => {
     const { result } = renderHook(() => useSyncStatus())
     act(() => {
-      reportSnapshot('rooms', { fromCache: false, hasPendingWrites: false, pendingDocs: 0 })
+      reportSnapshot('rooms', server)
       reportSnapshot('rooms', { fromCache: false, hasPendingWrites: true, pendingDocs: 3 })
       reportSnapshot('staff', { fromCache: false, hasPendingWrites: true, pendingDocs: 4 })
     })
@@ -48,7 +88,7 @@ describe('useSyncStatus', () => {
   it('says "Saved on this phone" when offline and reading from cache', () => {
     setOnline(false)
     const { result } = renderHook(() => useSyncStatus())
-    act(() => reportSnapshot('rooms', { fromCache: true, hasPendingWrites: false, pendingDocs: 0 }))
+    act(() => reportSnapshot('rooms', cached))
     expect(result.current.state).toBe('offline')
     expect(result.current.label).toBe('Saved on this phone')
   })
@@ -56,8 +96,8 @@ describe('useSyncStatus', () => {
   it('is offline when a listener only has cached data even if the browser claims online', () => {
     const { result } = renderHook(() => useSyncStatus())
     act(() => {
-      reportSnapshot('rooms', { fromCache: false, hasPendingWrites: false, pendingDocs: 0 })
-      reportSnapshot('staff', { fromCache: true, hasPendingWrites: false, pendingDocs: 0 })
+      reportSnapshot('rooms', server)
+      reportSnapshot('staff', cached)
     })
     expect(result.current.state).toBe('offline')
   })
@@ -66,7 +106,7 @@ describe('useSyncStatus', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-11-27T10:00:00Z'))
     const { result } = renderHook(() => useSyncStatus())
-    act(() => reportSnapshot('rooms', { fromCache: false, hasPendingWrites: false, pendingDocs: 0 }))
+    act(() => reportSnapshot('rooms', server))
     expect(result.current.state).toBe('synced')
     expect(result.current.label).toBe('Synced just now')
     expect(result.current.lastSyncedAt).toBe(Date.parse('2026-11-27T10:00:00Z'))
@@ -76,7 +116,7 @@ describe('useSyncStatus', () => {
 
   it('goes offline when the browser fires an offline event', () => {
     const { result } = renderHook(() => useSyncStatus())
-    act(() => reportSnapshot('rooms', { fromCache: false, hasPendingWrites: false, pendingDocs: 0 }))
+    act(() => reportSnapshot('rooms', server))
     expect(result.current.state).toBe('synced')
     act(() => {
       setOnline(false)
@@ -86,12 +126,182 @@ describe('useSyncStatus', () => {
     expect(result.current.label).toBe('Saved on this phone')
   })
 
-  it('forgets a listener that was dropped', () => {
+  it('keeps lastSyncedAt null when only cached snapshots arrive', () => {
     const { result } = renderHook(() => useSyncStatus())
     act(() => {
+      reportSnapshot('rooms', cached)
+      reportSnapshot('rooms', { fromCache: true, hasPendingWrites: true, pendingDocs: 1 })
+      reportSnapshot('rooms', cached)
+    })
+    expect(result.current.lastSyncedAt).toBeNull()
+    expect(result.current.state).toBe('offline')
+  })
+})
+
+describe('dropped listeners', () => {
+  it('does not forget pending writes when a listener with pending writes is dropped', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportSnapshot('other', server)
       reportSnapshot('rooms', { fromCache: false, hasPendingWrites: true, pendingDocs: 2 })
       dropListener('rooms')
     })
+    expect(result.current.state).toBe('saving')
+    expect(result.current.label).toBe('Saved on this phone')
+    expect(result.current.label).not.toMatch(/synced/i)
+  })
+
+  it('stays unconfirmed after a drop until Firestore confirms the queue', async () => {
+    startSyncWatch({ name: 'db' })
+    await act(async () => h.waits[0].resolve())
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportSnapshot('other', server)
+      reportSnapshot('rooms', { fromCache: false, hasPendingWrites: true, pendingDocs: 2 })
+      dropListener('rooms')
+    })
+    expect(result.current.state).toBe('saving')
+    expect(h.waits).toHaveLength(2)
+    await act(async () => h.waits[1].resolve())
+    expect(result.current.state).toBe('synced')
+  })
+
+  it('drops a listener without pending writes quietly', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportSnapshot('other', server)
+      reportSnapshot('rooms', server)
+      dropListener('rooms')
+    })
+    expect(result.current.state).toBe('synced')
+  })
+})
+
+describe('trackWrite and startSyncWatch', () => {
+  it('counts an in-flight write no listener covers until its promise resolves', async () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => reportSnapshot('rooms', server))
+    const d = deferred()
+    let returned
+    act(() => {
+      returned = trackWrite(d.promise)
+    })
+    expect(returned).toBe(d.promise)
+    expect(result.current.state).toBe('saving')
+    expect(result.current.label).toBe('1 change waiting')
+    await act(async () => d.resolve())
+    expect(result.current.state).toBe('synced')
+  })
+
+  it('also stops counting a write whose promise rejects', async () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => reportSnapshot('rooms', server))
+    const d = deferred()
+    act(() => {
+      trackWrite(d.promise).catch(() => {})
+    })
+    expect(result.current.pendingWrites).toBe(1)
+    await act(async () => d.reject(new Error('x')))
     expect(result.current.pendingWrites).toBe(0)
+  })
+
+  it('uses the larger of listener pending and in-flight writes, not their sum', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportSnapshot('rooms', { fromCache: false, hasPendingWrites: true, pendingDocs: 2 })
+      trackWrite(new Promise(() => {}))
+    })
+    expect(result.current.pendingWrites).toBe(2)
+    act(() => {
+      trackWrite(new Promise(() => {}))
+      trackWrite(new Promise(() => {}))
+    })
+    expect(result.current.pendingWrites).toBe(3)
+  })
+
+  it('is unconfirmed (never synced) until waitForPendingWrites resolves', async () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => startSyncWatch({ name: 'db' }))
+    act(() => reportSnapshot('rooms', server))
+    expect(result.current.state).toBe('saving')
+    expect(result.current.label).toBe('Saved on this phone')
+    await act(async () => h.waits[0].resolve())
+    expect(result.current.state).toBe('synced')
+  })
+
+  it('a watch from an old session cannot confirm the new one', async () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => startSyncWatch({ name: 'db' }))
+    act(() => {
+      resetSyncSession()
+      startSyncWatch({ name: 'db' })
+      reportSnapshot('rooms', server)
+    })
+    await act(async () => h.waits[0].resolve())
+    expect(result.current.state).toBe('saving')
+    await act(async () => h.waits[1].resolve())
+    expect(result.current.state).toBe('synced')
+  })
+})
+
+describe('registered listeners', () => {
+  it('the gap before the first snapshot is not synced', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportSnapshot('rooms', server)
+      registerListener('types')
+    })
+    expect(result.current.state).toBe('offline')
+    act(() => reportSnapshot('types', server))
+    expect(result.current.state).toBe('synced')
+  })
+
+  it('is not synced with no registered listener even after a sync time exists', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportSnapshot('rooms', server)
+      dropListener('rooms')
+    })
+    expect(result.current.lastSyncedAt).not.toBeNull()
+    expect(result.current.state).toBe('offline')
+  })
+
+  it('resetSyncSession clears listeners and lastSyncedAt', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => reportSnapshot('rooms', server))
+    act(() => resetSyncSession())
+    expect(result.current.lastSyncedAt).toBeNull()
+    expect(result.current.state).toBe('offline')
+  })
+})
+
+describe('listener errors', () => {
+  it('permission-denied shows the no-access error', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportSnapshot('rooms', server)
+      reportListenerError('rooms', 'permission-denied')
+    })
+    expect(result.current.state).toBe('error')
+    expect(result.current.label).toBe('This device cannot reach the hotel data')
+  })
+
+  it('other errors keep the listener offline', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportSnapshot('rooms', server)
+      reportListenerError('rooms', 'unavailable')
+    })
+    expect(result.current.state).toBe('offline')
+    expect(result.current.label).toBe('Saved on this phone')
+  })
+
+  it('a later server snapshot clears the error', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      reportListenerError('rooms', 'permission-denied')
+      reportSnapshot('rooms', server)
+    })
+    expect(result.current.state).toBe('synced')
   })
 })

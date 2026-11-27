@@ -31,6 +31,7 @@ export default {
   'sync.justNow': 'Synced just now',
   'sync.minutesAgo': 'Synced {minutes} min ago',
   'sync.hoursAgo': 'Synced {hours} h ago',
+  'sync.noAccess': 'This device cannot reach the hotel data',
   'room.status.vacant_clean': 'Vacant and clean',
   'room.status.occupied': 'Occupied',
   'room.status.dirty': 'Dirty',

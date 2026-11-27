@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { onSnapshot } from 'firebase/firestore'
 import { roomsCol } from '../firebase/refs'
-import { reportSnapshot, reportListenerError, dropListener } from './useSyncStatus'
+import { registerListener, reportSnapshot, reportListenerError, dropListener } from './useSyncStatus'
 
 const byNumber = (a, b) =>
   String(a.number).localeCompare(String(b.number), undefined, { numeric: true, sensitivity: 'base' })
@@ -19,19 +19,28 @@ function toRoom(d) {
   }
 }
 
-const EMPTY = { rooms: [], loading: true, fromCache: true }
+const EMPTY = { rooms: [], loading: true, fromCache: true, hotelId: null }
+
+// Each subscription gets its own sync-status id, so two boards never erase each other.
+let seq = 0
 
 /** Live room list for a hotel, sorted by room number (2, 10, 101). */
 export function useRooms(hotelId) {
   const [value, setValue] = useState(EMPTY)
+  // Bumped by the browser's 'online' event after a listener error, to resubscribe.
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     if (!hotelId) {
-      setValue({ rooms: [], loading: false, fromCache: true })
+      setValue({ rooms: [], loading: false, fromCache: true, hotelId: null })
       return undefined
     }
-    setValue(EMPTY)
-    const listenerId = `rooms:${hotelId}`
+    // A retry keeps the rooms already shown; a new hotel starts empty.
+    setValue((v) => (v.hotelId === hotelId ? v : { ...EMPTY, hotelId }))
+    seq += 1
+    const listenerId = `rooms:${hotelId}:${seq}`
+    let onOnline = null
+    registerListener(listenerId)
     const unsub = onSnapshot(
       roomsCol(hotelId),
       { includeMetadataChanges: true },
@@ -43,18 +52,23 @@ export function useRooms(hotelId) {
           hasPendingWrites: snap.metadata.hasPendingWrites,
           pendingDocs,
         })
-        setValue({ rooms, loading: false, fromCache: snap.metadata.fromCache })
+        setValue({ rooms, loading: false, fromCache: snap.metadata.fromCache, hotelId })
       },
-      () => {
-        reportListenerError(listenerId)
+      (err) => {
+        reportListenerError(listenerId, err?.code)
         setValue((v) => ({ ...v, loading: false, fromCache: true }))
+        if (!onOnline) {
+          onOnline = () => setRetry((n) => n + 1)
+          window.addEventListener('online', onOnline)
+        }
       },
     )
     return () => {
       unsub()
+      if (onOnline) window.removeEventListener('online', onOnline)
       dropListener(listenerId)
     }
-  }, [hotelId])
+  }, [hotelId, retry])
 
   return value
 }

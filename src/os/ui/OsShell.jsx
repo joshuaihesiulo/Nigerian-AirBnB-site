@@ -1,5 +1,8 @@
+import { useEffect } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
+import { db } from '../firebase/client'
 import { SessionProvider, useSession } from '../state/SessionContext'
+import { startSyncWatch, resetSyncSession } from '../state/useSyncStatus'
 import { isManagerRole } from '../domain/roles'
 import { SyncBar } from './SyncBar'
 import { SignIn } from './SignIn'
@@ -14,7 +17,16 @@ const navLink = ({ isActive }) =>
 
 function Gate() {
   const session = useSession()
-  const { status, staff } = session
+  const { status, staff, hotelId } = session
+
+  // One sync session per enrolled device and hotel. Locking and unlocking keep it;
+  // sign-out, revoke or a hotel change clear the listeners and the last sync time.
+  const deviceReady = (status === 'locked' || status === 'ready') && !!hotelId
+  useEffect(() => {
+    if (!deviceReady) return undefined
+    startSyncWatch(db)
+    return () => resetSyncSession()
+  }, [deviceReady, hotelId])
 
   if (status === 'loading') {
     return (

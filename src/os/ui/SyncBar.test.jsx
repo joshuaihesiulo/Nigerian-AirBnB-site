@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
 import { SyncBar } from './SyncBar'
-import { reportSnapshot, resetSyncStore } from '../state/useSyncStatus'
+import { reportSnapshot, reportListenerError, resetSyncStore } from '../state/useSyncStatus'
 
 beforeEach(() => {
   resetSyncStore()
@@ -21,5 +21,13 @@ describe('SyncBar', () => {
     render(<SyncBar />)
     act(() => reportSnapshot('rooms', { fromCache: false, hasPendingWrites: true, pendingDocs: 3 }))
     expect(screen.getByRole('status')).toHaveTextContent('3 changes waiting')
+  })
+
+  it('shows the no-access text when a listener is denied', () => {
+    render(<SyncBar />)
+    act(() => reportListenerError('rooms', 'permission-denied'))
+    const bar = screen.getByRole('status')
+    expect(bar).toHaveTextContent('This device cannot reach the hotel data')
+    expect(bar).toHaveAttribute('data-state', 'error')
   })
 })
