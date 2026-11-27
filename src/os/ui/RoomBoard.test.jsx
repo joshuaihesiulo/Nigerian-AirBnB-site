@@ -57,8 +57,18 @@ describe('RoomBoard', () => {
     expect(screen.getByText('Loading rooms...')).toBeInTheDocument()
   })
 
-  it('a receptionist does not see the Out of order option', () => {
+  it('a receptionist sees Being cleaned but not Out of order for a dirty room', () => {
     h.rooms.rooms[0].status = 'dirty'
+    renderBoard()
+    fireEvent.click(screen.getAllByRole('button', { name: /^Room / })[0])
+    const sheet = screen.getByRole('dialog')
+    expect(within(sheet).queryByRole('button', { name: 'Out of order' })).toBeNull()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Being cleaned' }))
+    expect(h.setRoomStatus).toHaveBeenCalledWith('h1', '101', 'cleaning', 'rec', { from: 'dirty', role: 'reception' })
+  })
+
+  it('a receptionist has no status changes for a vacant clean room', () => {
+    h.rooms.rooms[0].status = 'vacant_clean'
     renderBoard()
     fireEvent.click(screen.getAllByRole('button', { name: /^Room / })[0])
     const sheet = screen.getByRole('dialog')

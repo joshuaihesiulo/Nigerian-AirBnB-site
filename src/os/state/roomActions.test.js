@@ -150,11 +150,13 @@ describe('setRoomStatus hardening', () => {
 })
 
 describe('role rules', () => {
-  it('reception may only target dirty and vacant_clean', () => {
+  it('reception may target dirty, cleaning and vacant_clean only', () => {
     expect(roleAllows('reception', 'dirty')).toBe(true)
+    expect(roleAllows('reception', 'cleaning')).toBe(true)
     expect(roleAllows('reception', 'vacant_clean')).toBe(true)
     expect(roleAllows('reception', 'out_of_order')).toBe(false)
-    expect(roleAllows('reception', 'cleaning')).toBe(false)
+    expect(roleAllows('reception', 'occupied')).toBe(false)
+    expect(roleAllows('reception', 'inspected')).toBe(false)
     expect(roleAllows('manager', 'out_of_order')).toBe(true)
     expect(roleAllows('founder', 'out_of_order')).toBe(true)
     expect(roleAllows(undefined, 'dirty')).toBe(false)
@@ -165,5 +167,31 @@ describe('role rules', () => {
     expect(allowedTargets('manager', 'vacant_clean')).toEqual(['occupied', 'out_of_order'])
     expect(allowedTargets('reception', 'occupied')).toEqual(['dirty'])
     expect(allowedTargets('reception', 'cleaning')).toEqual(['vacant_clean'])
+  })
+
+  it('reception can run the cleaning cycle dirty -> cleaning -> vacant_clean', () => {
+    expect(allowedTargets('reception', 'dirty')).toEqual(['cleaning'])
+    expect(allowedTargets('reception', 'cleaning')).toEqual(['vacant_clean'])
+    expect(allowedTargets('reception', 'out_of_order')).toEqual(['dirty'])
+  })
+})
+
+describe('reception cleaning cycle writes', () => {
+  it('reception can set dirty -> cleaning', async () => {
+    h.roomDocs['hotels/h1/rooms/101'] = { status: 'dirty' }
+    await setRoomStatus('h1', '101', 'cleaning', 'rec')
+    expect(h.batches[0].ops[1].data).toMatchObject({ from: 'dirty', to: 'cleaning', staffId: 'rec' })
+  })
+
+  it('reception can set cleaning -> vacant_clean', async () => {
+    h.roomDocs['hotels/h1/rooms/101'] = { status: 'cleaning' }
+    await setRoomStatus('h1', '101', 'vacant_clean', 'rec')
+    expect(h.batches[0].ops[1].data).toMatchObject({ from: 'cleaning', to: 'vacant_clean', staffId: 'rec' })
+  })
+
+  it('reception still cannot set dirty -> out_of_order', async () => {
+    h.roomDocs['hotels/h1/rooms/101'] = { status: 'dirty' }
+    await expect(setRoomStatus('h1', '101', 'out_of_order', 'rec')).rejects.toMatchObject({ code: 'notAllowed' })
+    expect(h.batches).toHaveLength(0)
   })
 })
