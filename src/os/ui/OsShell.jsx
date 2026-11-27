@@ -1,0 +1,67 @@
+import { NavLink, Outlet } from 'react-router-dom'
+import { SessionProvider, useSession } from '../state/SessionContext'
+import { isManagerRole } from '../domain/roles'
+import { SyncBar } from './SyncBar'
+import { SignIn } from './SignIn'
+import { PinSwitcher } from './PinSwitcher'
+import { RevokedScreen } from './RevokedScreen'
+import { t } from '../i18n/t'
+
+const navLink = ({ isActive }) =>
+  `flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium ${
+    isActive ? 'bg-gray-900 text-white' : 'text-gray-800 hover:bg-gray-100'
+  }`
+
+function Gate() {
+  const session = useSession()
+  const { status, staff } = session
+
+  if (status === 'loading') {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-4" aria-busy="true">
+        <p className="text-base text-gray-700">{t('session.loading')}</p>
+      </main>
+    )
+  }
+  if (status === 'signedOut') return <SignIn />
+  if (status === 'revoked') return <RevokedScreen />
+  if (status !== 'ready' || !staff) return <PinSwitcher />
+
+  return (
+    <div className="min-h-screen bg-white">
+      <header className="sticky top-0 z-30 border-b border-gray-200 bg-white">
+        <SyncBar />
+        <nav aria-label={t('nav.label')} className="flex flex-wrap items-center gap-1 px-2 pb-2">
+          <NavLink to="board" className={navLink}>
+            {t('nav.board')}
+          </NavLink>
+          {isManagerRole(staff.role) && (
+            <NavLink to="setup" className={navLink}>
+              {t('nav.setup')}
+            </NavLink>
+          )}
+          <span className="ml-auto truncate px-2 text-sm text-gray-600">{t('nav.signedInAs', { name: staff.name })}</span>
+          <button
+            type="button"
+            onClick={session.lock}
+            className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-gray-900 hover:bg-gray-50"
+          >
+            {t('session.lock')}
+          </button>
+        </nav>
+      </header>
+      <main className="mx-auto w-full max-w-6xl">
+        <Outlet />
+      </main>
+    </div>
+  )
+}
+
+/** The OS layout: session gate first, then sync bar, nav and the child route. */
+export function OsShell() {
+  return (
+    <SessionProvider>
+      <Gate />
+    </SessionProvider>
+  )
+}

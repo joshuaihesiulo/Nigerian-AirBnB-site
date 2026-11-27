@@ -37,8 +37,22 @@ service cloud.firestore {
         allow write: if isAdmin(hotelId);
       }
 
+      match /rooms/{roomId} {
+        allow read, write: if deviceOk(hotelId);
+
+        // Room status history is append-only, like the ledger.
+        match /history/{entryId} {
+          allow read: if deviceOk(hotelId);
+          allow create: if deviceOk(hotelId);
+          allow update, delete: if false;
+        }
+      }
+
+      // Everything else under the hotel. rooms is excluded so its history
+      // subcollection cannot be edited through this recursive wildcard.
       match /{sub}/{docId=**} {
-        allow read, write: if deviceOk(hotelId) && sub != 'ledger' && sub != 'devices' && sub != 'staff';
+        allow read, write: if deviceOk(hotelId)
+          && sub != 'ledger' && sub != 'devices' && sub != 'staff' && sub != 'rooms';
       }
     }
 

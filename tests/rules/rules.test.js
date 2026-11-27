@@ -104,6 +104,43 @@ describe('firestore rules', () => {
     await assertFails(getDoc(doc(db, 'hotels/h2/rooms/r1')))
   })
 
+  it('lets an enrolled device update a room status and create a history entry', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(updateDoc(doc(db, 'hotels/h1/rooms/r1'), { status: 'dirty' }))
+    await assertSucceeds(
+      addDoc(collection(db, 'hotels/h1/rooms/r1/history'), { from: 'occupied', to: 'dirty', staffId: 's1', deviceId: 'u1' }),
+    )
+  })
+
+  it('room history is create-only: update and delete are denied', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'hotels/h1/rooms/r1/history/e1'), { from: 'occupied', to: 'dirty' })
+    })
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(getDoc(doc(db, 'hotels/h1/rooms/r1/history/e1')))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/rooms/r1/history/e1'), { to: 'vacant_clean' }))
+    await assertFails(setDoc(doc(db, 'hotels/h1/rooms/r1/history/e1'), { from: 'x', to: 'y' }))
+    await assertFails(deleteDoc(doc(db, 'hotels/h1/rooms/r1/history/e1')))
+    const owner = env.authenticatedContext('owner1').firestore()
+    await assertFails(deleteDoc(doc(owner, 'hotels/h1/rooms/r1/history/e1')))
+  })
+
+  it('denies a device of h1 writing or reading hotel h2 room history', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'hotels/h2/rooms/r1/history/e1'), { to: 'dirty' })
+    })
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(addDoc(collection(db, 'hotels/h2/rooms/r1/history'), { to: 'dirty' }))
+    await assertFails(getDoc(doc(db, 'hotels/h2/rooms/r1/history/e1')))
+    const anon = env.unauthenticatedContext().firestore()
+    await assertFails(addDoc(collection(anon, 'hotels/h1/rooms/r1/history'), { to: 'dirty' }))
+  })
+
+  it('still lets an enrolled device write other hotel subcollections such as roomTypes', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1/roomTypes/t1'), { name: 'Standard', rateKobo: 100, capacity: 2 }))
+  })
+
   it('denies everything outside hotels by default', async () => {
     const db = env.authenticatedContext('u1').firestore()
     await assertFails(getDoc(doc(db, 'other/x')))

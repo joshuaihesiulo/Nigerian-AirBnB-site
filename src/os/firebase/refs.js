@@ -7,3 +7,5 @@ export const roomTypesCol = (hotelId) => collection(db, 'hotels', hotelId, 'room
 export const staffCol = (hotelId) => collection(db, 'hotels', hotelId, 'staff')
 export const devicesDoc = (hotelId, uid) => doc(db, 'hotels', hotelId, 'devices', uid)
 export const ledgerCol = (hotelId) => collection(db, 'hotels', hotelId, 'ledger')
+export const roomDoc = (hotelId, roomId) => doc(db, 'hotels', hotelId, 'rooms', roomId)
+export const roomHistoryCol = (hotelId, roomId) => collection(db, 'hotels', hotelId, 'rooms', roomId, 'history')
