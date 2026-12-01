@@ -1,15 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSession } from '../../state/SessionContext'
+import { useEffect, useRef, useState } from 'react'
 import { useRoomTypes } from '../../state/useRoomTypes'
-import { useBookings } from '../../state/useBookings'
-import { useHotel } from '../../state/useHotel'
+import { useStayCtx } from '../../state/useStayCtx'
 import { walkIn } from '../../state/stayActions'
 import { readDoc } from '../../state/actionBase'
 import { guestDoc } from '../../firebase/refs'
-import { auth } from '../../firebase/client'
 import { addDays, lagosToday } from '../../domain/dates'
 import { guestIdFromPhone, missingFields } from '../../domain/guest'
-import { formatNaira, parseNairaInput } from '../../domain/money'
+import { formatNaira, koboToNairaText, parseNairaInput } from '../../domain/money'
 import { t } from '../../i18n/t'
 import { ModalSheet } from '../ModalSheet'
 import { ConsentNotice } from './ConsentNotice'
@@ -26,19 +23,14 @@ const submitClass =
 const MAX_NIGHTS = 60
 const ERROR_CODES = ['roomNotFree', 'roomNotReady', 'badPhone', 'noConsent', 'badRate', 'rateReasonRequired', 'badDates']
 
-// Naira text for a kobo amount: "15000", or "15000.50" when there are kobo.
-const nairaText = (kobo) => (kobo % 100 === 0 ? String(kobo / 100) : (kobo / 100).toFixed(2))
-
 /**
  * Walk-in check-in for one room. The sheet closes as soon as the batch is queued
  * (walkIn resolves), never when the server confirms: onCheckedIn gets { id, committed }
  * and the caller reports the saved state honestly.
  */
 export function WalkInSheet({ room, onClose, onCheckedIn, returnFocus }) {
-  const { hotelId, staff } = useSession()
+  const { ctx, hotelId, settings } = useStayCtx()
   const { types } = useRoomTypes(hotelId)
-  const { bookings, loading: bookingsLoading } = useBookings(hotelId)
-  const { settings } = useHotel(hotelId)
 
   const [phone, setPhone] = useState('')
   const [name, setName] = useState('')
@@ -76,7 +68,7 @@ export function WalkInSheet({ room, onClose, onCheckedIn, returnFocus }) {
 
   const roomType = types.find((ty) => ty.id === room.typeId) ?? null
   const defaultKobo = Number.isInteger(roomType?.rateKobo) ? roomType.rateKobo : null
-  const rateValue = rateText ?? (defaultKobo !== null ? nairaText(defaultKobo) : '')
+  const rateValue = rateText ?? (defaultKobo !== null ? koboToNairaText(defaultKobo) : '')
   const parsedRate = parseNairaInput(rateValue)
   const rateKobo = parsedRate.ok ? parsedRate.kobo : null
   const rateChanged = defaultKobo !== null && rateKobo !== null && rateKobo !== defaultKobo
@@ -104,19 +96,6 @@ export function WalkInSheet({ room, onClose, onCheckedIn, returnFocus }) {
     const n = Number(e.target.value)
     if (Number.isInteger(n)) setNights(Math.min(MAX_NIGHTS, Math.max(1, n)))
   }
-
-  const ctx = useMemo(
-    () => ({
-      hotelId,
-      staffId: staff?.id,
-      role: staff?.role,
-      deviceId: auth.currentUser?.uid,
-      settings,
-      // While the live list loads, let the action read its own cache instead of an empty list.
-      bookings: bookingsLoading ? undefined : bookings,
-    }),
-    [hotelId, staff, settings, bookings, bookingsLoading],
-  )
 
   async function submit(e) {
     e.preventDefault()

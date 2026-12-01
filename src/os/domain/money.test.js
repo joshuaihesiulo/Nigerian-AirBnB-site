@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { nairaToKobo, formatNaira, sumKobo, parseNairaInput } from './money'
+import { nairaToKobo, formatNaira, sumKobo, parseNairaInput, koboToNairaText } from './money'
 
 describe('money', () => {
   it('formats whole and fractional naira', () => {
@@ -31,5 +31,11 @@ describe('parseNairaInput', () => {
     expect(parseNairaInput('-5')).toEqual({ ok: false, error: 'negative' })
     expect(parseNairaInput('abc')).toEqual({ ok: false, error: 'invalid' })
     expect(parseNairaInput('1.234')).toEqual({ ok: false, error: 'invalid' })
+  })
+  it('writes kobo as editable naira text', () => {
+    expect(koboToNairaText(1500000)).toBe('15000')
+    expect(koboToNairaText(1200050)).toBe('12000.50')
+    expect(koboToNairaText(0)).toBe('0')
+    expect(parseNairaInput(koboToNairaText(1200050))).toEqual({ ok: true, kobo: 1200050 })
   })
 })

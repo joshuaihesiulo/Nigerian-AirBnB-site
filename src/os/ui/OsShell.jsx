@@ -46,6 +46,12 @@ function Gate() {
           <NavLink to="board" className={navLink}>
             {t('nav.board')}
           </NavLink>
+          <NavLink to="today" className={navLink}>
+            {t('nav.today')}
+          </NavLink>
+          <NavLink to="reserve" className={navLink}>
+            {t('nav.reserve')}
+          </NavLink>
           {isManagerRole(staff.role) && (
             <NavLink to="setup" className={navLink}>
               {t('nav.setup')}

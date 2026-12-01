@@ -26,3 +26,8 @@ export function parseNairaInput(text) {
   if (neg) return { ok: false, error: 'negative' }
   return { ok: true, kobo: Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0') || 0) }
 }
+
+// Naira text for an input box: "15000", or "15000.50" when there are kobo (no separators).
+export function koboToNairaText(kobo) {
+  return kobo % 100 === 0 ? String(kobo / 100) : (kobo / 100).toFixed(2)
+}

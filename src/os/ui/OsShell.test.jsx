@@ -71,6 +71,8 @@ describe('OsShell session gate', () => {
     expect(screen.queryByRole('navigation')).toBeNull()
     expect(screen.queryByRole('link', { name: 'Board' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Setup' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Today' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'New booking' })).toBeNull()
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Lock' })).toBeNull()
     expect(screen.queryByText('PERSIST_NOTICE')).toBeNull()
@@ -95,6 +97,8 @@ describe('OsShell session gate', () => {
     renderShell()
     expect(screen.getByRole('status')).toHaveTextContent('Saved on this phone')
     expect(screen.getByRole('link', { name: 'Board' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Today' })).toHaveAttribute('href', '/host/os/today')
+    expect(screen.getByRole('link', { name: 'New booking' })).toHaveAttribute('href', '/host/os/reserve')
     expect(screen.queryByRole('link', { name: 'Setup' })).toBeNull()
     expect(screen.getByText('BOARD_CHILD')).toBeInTheDocument()
     // The storage notice mounts only in the signed-in, unlocked shell.
