@@ -327,6 +327,38 @@ describe('bookings, guests and ledger rules', () => {
     await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/b1'), { rateKobo: 1 }))
   })
 
+  it('validates booking money, keys and server time on create', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const put = (id, over) => setDoc(doc(db, 'hotels/h1/bookings/' + id), booking(over))
+    await assertFails(put('m1', { rateKobo: 10.5 }))
+    await assertFails(put('m2', { rateKobo: -1 }))
+    await assertFails(put('m3', { rateKobo: '25000' }))
+    const noRate = booking()
+    delete noRate.rateKobo
+    await assertFails(setDoc(doc(db, 'hotels/h1/bookings/m4'), noRate))
+    await assertFails(put('m5', { extra: 'x' }))
+    await assertFails(put('m6', { createdAt: Timestamp.fromMillis(1) }))
+    await assertSucceeds(put('m7', { rateKobo: 0, rateReason: null, notes: null }))
+    const lean = booking()
+    delete lean.rateReason
+    delete lean.notes
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1/bookings/m8'), lean))
+  })
+
+  it('keeps closed stays closed: no reopening from checked_out, cancelled or no_show', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const c = ctx.firestore()
+      await setDoc(doc(c, 'hotels/h1/bookings/co'), { status: 'checked_out', roomId: 'r1', departure: '2026-12-03' })
+      await setDoc(doc(c, 'hotels/h1/bookings/ca'), { status: 'cancelled', roomId: 'r1', departure: '2026-12-03' })
+      await setDoc(doc(c, 'hotels/h1/bookings/ns'), { status: 'no_show', roomId: 'r1', departure: '2026-12-03' })
+    })
+    await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/co'), { status: 'in_house' }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/ca'), { status: 'reserved' }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/ns'), { status: 'in_house' }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/co'), { departure: '2026-12-09' }))
+  })
+
   it('denies booking delete, even for an owner', async () => {
     await assertFails(deleteDoc(doc(env.authenticatedContext('u1').firestore(), 'hotels/h1/bookings/b1')))
     await assertFails(deleteDoc(doc(env.authenticatedContext('owner1').firestore(), 'hotels/h1/bookings/b1')))

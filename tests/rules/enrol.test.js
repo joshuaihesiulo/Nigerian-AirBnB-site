@@ -49,6 +49,17 @@ describe('device prefix', () => {
     expect(() => enrol('c@example.com', ['--prefix', 'f'])).toThrow()
   }, 240000)
 
+  it('keeps the existing prefix when re-enrolled without --prefix', async () => {
+    enrol('keep@example.com', ['--prefix', 'KP'])
+    execFileSync('node', ['scripts/enrol-device.mjs', '--hotel', 'enrol-pfx', '--email', 'keep@example.com', '--role', 'manager', '--emulator'], {
+      env: process.env, encoding: 'utf8', stdio: 'pipe',
+    })
+    const user = await getAuth().getUserByEmail('keep@example.com')
+    const snap = await getFirestore().doc(`hotels/enrol-pfx/devices/${user.uid}`).get()
+    expect(snap.data().role).toBe('manager')
+    expect(snap.data().prefix).toBe('KP')
+  }, 240000)
+
   it('derives two letters from the label when no --prefix is given', async () => {
     enrol('zed@example.com')
     const user = await getAuth().getUserByEmail('zed@example.com')

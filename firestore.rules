@@ -42,8 +42,16 @@ service cloud.firestore {
         allow read: if deviceOk(hotelId);
         allow create: if deviceOk(hotelId)
           && request.resource.data.deviceId == request.auth.uid
-          && request.resource.data.status in ['reserved', 'in_house'];
+          && request.resource.data.status in ['reserved', 'in_house']
+          && request.resource.data.keys().hasOnly(['ref', 'guestId', 'guestName', 'guestPhone', 'source',
+               'roomId', 'roomTypeId', 'arrival', 'departure', 'rateKobo', 'rateReason', 'status', 'notes',
+               'createdAt', 'createdBy', 'deviceId', 'updatedAt', 'updatedBy'])
+          && request.resource.data.rateKobo is int
+          && request.resource.data.rateKobo >= 0
+          && request.resource.data.createdAt == request.time;
+        // A closed stay (checked out, cancelled, no-show) is never reopened or edited.
         allow update: if deviceOk(hotelId)
+          && !(resource.data.status in ['checked_out', 'cancelled', 'no_show'])
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['status', 'roomId', 'departure', 'updatedAt', 'updatedBy'])
           && request.resource.data.status in ['reserved', 'in_house', 'checked_out', 'cancelled', 'no_show'];

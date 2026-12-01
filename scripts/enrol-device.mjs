@@ -28,9 +28,13 @@ try {
 
 const label = args.label || args.email
 // Booking refs start with the device prefix: 2 to 4 upper-case letters, unique per hotel.
+// Re-enrolling without --prefix keeps the device's existing prefix (its refs must not change).
+const existing = await db.doc(`hotels/${args.hotel}/devices/${user.uid}`).get()
 const prefix = typeof args.prefix === 'string'
   ? args.prefix
-  : label.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2)
+  : existing.exists && existing.data().prefix
+    ? existing.data().prefix
+    : label.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2)
 if (!/^[A-Z]{2,4}$/.test(prefix)) {
   console.error(`Invalid prefix "${prefix}": use 2 to 4 upper-case letters (--prefix FD).`)
   process.exit(1)
