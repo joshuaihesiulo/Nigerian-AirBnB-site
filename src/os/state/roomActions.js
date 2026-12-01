@@ -1,6 +1,7 @@
-import { doc, getDoc, getDocFromCache, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { doc, getDoc, getDocFromCache, writeBatch } from 'firebase/firestore'
 import { db, auth } from '../firebase/client'
-import { roomDoc, roomHistoryCol, staffCol } from '../firebase/refs'
+import { roomDoc, staffCol } from '../firebase/refs'
+import { addRoomStatusOps } from './roomOps'
 import { canTransition } from '../domain/roomStatus'
 import { roleAllows } from '../domain/roles'
 import { trackWrite } from './useSyncStatus'
@@ -63,14 +64,6 @@ export async function setRoomStatus(hotelId, roomId, nextStatus, staffId, opts =
 
   const deviceId = opts.deviceId ?? auth.currentUser?.uid ?? null
   const batch = writeBatch(db)
-  batch.update(ref, { status: nextStatus, updatedAt: serverTimestamp(), updatedBy: staffId })
-  batch.set(doc(roomHistoryCol(hotelId, roomId)), {
-    from,
-    to: nextStatus,
-    staffId,
-    at: serverTimestamp(),
-    clientAt: Date.now(),
-    deviceId,
-  })
+  addRoomStatusOps(batch, { hotelId, roomId, from, to: nextStatus, staffId, deviceId })
   await trackWrite(batch.commit())
 }
