@@ -16,3 +16,13 @@ export function formatNaira(kobo) {
 export function sumKobo(list) {
   return list.reduce((a, b) => a + b, 0)
 }
+
+export function parseNairaInput(text) {
+  const s = String(text ?? '').replace(/[,\s]/g, '')
+  if (s === '') return { ok: false, error: 'empty' }
+  const neg = s.startsWith('-')
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(neg ? s.slice(1) : s)
+  if (!m) return { ok: false, error: 'invalid' }
+  if (neg) return { ok: false, error: 'negative' }
+  return { ok: true, kobo: Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0') || 0) }
+}
