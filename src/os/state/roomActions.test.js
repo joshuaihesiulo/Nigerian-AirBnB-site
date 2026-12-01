@@ -195,3 +195,27 @@ describe('reception cleaning cycle writes', () => {
     expect(h.batches).toHaveLength(0)
   })
 })
+
+describe('reception on an out_of_order room (write level)', () => {
+  beforeEach(() => {
+    h.roomDocs['hotels/h1/rooms/101'] = { status: 'out_of_order' }
+  })
+
+  it('can set out_of_order -> dirty', async () => {
+    await setRoomStatus('h1', '101', 'dirty', 'rec')
+    expect(h.batches).toHaveLength(1)
+    expect(h.batches[0].ops[0].data).toMatchObject({ status: 'dirty', updatedBy: 'rec' })
+    expect(h.batches[0].ops[1].data).toMatchObject({ from: 'out_of_order', to: 'dirty', staffId: 'rec' })
+  })
+
+  it.each(['vacant_clean', 'occupied', 'cleaning', 'inspected', 'out_of_order'])(
+    'cannot set out_of_order -> %s and writes nothing',
+    async (target) => {
+      await expect(setRoomStatus('h1', '101', target, 'rec')).rejects.toBeInstanceOf(Error)
+      await expect(setRoomStatus('h1', '101', target, 'rec')).rejects.toMatchObject({
+        code: expect.stringMatching(/^(badTransition|notAllowed)$/),
+      })
+      expect(h.batches).toHaveLength(0)
+    },
+  )
+})

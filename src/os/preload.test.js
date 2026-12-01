@@ -8,7 +8,9 @@ const h = vi.hoisted(() => ({
   snapCb: null,
   snapErr: null,
   unsubRooms: null,
+  unsubAuth: null,
   roomsPath: null,
+  getDocsGate: null,
 }))
 
 vi.mock('./firebase/client', () => ({ auth: { name: 'auth' }, db: { name: 'db' } }))
@@ -17,7 +19,8 @@ vi.mock('firebase/auth', () => ({
   onAuthStateChanged: (auth, cb) => {
     h.authCb = cb
     if (h.user !== undefined) queueMicrotask(() => cb(h.user))
-    return () => {}
+    h.unsubAuth = vi.fn()
+    return h.unsubAuth
   },
 }))
 vi.mock('firebase/firestore', () => ({
@@ -25,6 +28,7 @@ vi.mock('firebase/firestore', () => ({
   query: () => ({}),
   where: () => ({}),
   getDocs: vi.fn(async () => {
+    if (h.getDocsGate) await h.getDocsGate
     if (h.getDocsFails) throw new Error('offline')
     return h.devices
   }),
@@ -58,7 +62,11 @@ beforeEach(() => {
   h.devices = { empty: true, docs: [] }
   h.getDocsFails = false
   h.snapCb = null
+  h.snapErr = null
+  h.unsubRooms = null
+  h.unsubAuth = null
   h.roomsPath = null
+  h.getDocsGate = null
   localStorage.clear()
 })
 
@@ -119,5 +127,74 @@ describe('waitUntilReady', () => {
     expect(await settle(p)).toBe(false)
     vi.advanceTimersByTime(1)
     expect(await settle(p)).toBe(true)
+  })
+
+  describe('cleans up after itself', () => {
+    it('after a normal resolve, the auth and rooms listeners are both unsubscribed', async () => {
+      h.user = { uid: 'u1' }
+      h.devices = deviceIn('h1')
+      const p = waitUntilReady()
+      await settle(p)
+      expect(h.unsubAuth).toHaveBeenCalledTimes(1)
+      h.snapCb({ metadata: { fromCache: false } })
+      expect(await settle(p)).toBe(true)
+      expect(h.unsubRooms).toHaveBeenCalledTimes(1)
+    })
+
+    it('a rooms listener error unsubscribes the rooms listener', async () => {
+      h.user = { uid: 'u1' }
+      h.devices = deviceIn('h1')
+      const p = waitUntilReady()
+      await settle(p)
+      h.snapErr(new Error('permission-denied'))
+      expect(await settle(p)).toBe(true)
+      expect(h.unsubRooms).toHaveBeenCalledTimes(1)
+    })
+
+    it('on the cap while auth is still pending, the auth listener is unsubscribed', async () => {
+      const p = waitUntilReady({ timeoutMs: 8000 })
+      await settle(p)
+      expect(h.unsubAuth).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(8000)
+      expect(await settle(p)).toBe(true)
+      expect(h.unsubAuth).toHaveBeenCalledTimes(1)
+    })
+
+    it('on the cap while rooms are pending, the rooms listener is unsubscribed', async () => {
+      h.user = { uid: 'u1' }
+      h.devices = deviceIn('h1')
+      const p = waitUntilReady({ timeoutMs: 8000 })
+      await settle(p)
+      expect(h.unsubRooms).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(8000)
+      expect(await settle(p)).toBe(true)
+      expect(h.unsubAuth).toHaveBeenCalledTimes(1)
+      expect(h.unsubRooms).toHaveBeenCalledTimes(1)
+    })
+
+    it('on the cap while the device lookup is pending, the chain stops and never listens to rooms', async () => {
+      h.user = { uid: 'u1' }
+      h.devices = deviceIn('h1')
+      let open
+      h.getDocsGate = new Promise((r) => (open = r))
+      const p = waitUntilReady({ timeoutMs: 8000 })
+      await settle(p)
+      vi.advanceTimersByTime(8000)
+      expect(await settle(p)).toBe(true)
+      open()
+      await settle(Promise.resolve())
+      expect(h.roomsPath).toBeNull()
+    })
+
+    it('a late snapshot after the cap does nothing', async () => {
+      h.user = { uid: 'u1' }
+      h.devices = deviceIn('h1')
+      const p = waitUntilReady({ timeoutMs: 8000 })
+      await settle(p)
+      vi.advanceTimersByTime(8000)
+      await settle(p)
+      expect(() => h.snapCb({ metadata: { fromCache: true } })).not.toThrow()
+      expect(h.unsubRooms).toHaveBeenCalledTimes(1)
+    })
   })
 })

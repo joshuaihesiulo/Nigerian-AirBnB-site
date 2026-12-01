@@ -72,6 +72,52 @@ describe('HostTransition', () => {
     delete window.matchMedia
     const onDone = vi.fn()
     render(<HostTransition ready={false} onDone={onDone} />)
-    expect(screen.getByRole('status')).toHaveAccessibleName('Opening Hotel OS')
+    expect(screen.getByRole('status')).toHaveTextContent('Opening Hotel OS')
+  })
+})
+
+describe('HostTransition accessibility', () => {
+  it('puts the visible status text in a polite live region', () => {
+    render(<HostTransition ready={false} onDone={() => {}} />)
+    const live = screen.getByRole('status')
+    expect(live).toHaveAttribute('aria-live', 'polite')
+    expect(live).toHaveTextContent('Opening Hotel OS')
+  })
+
+  it('makes the rest of the page inert while shown and restores it on unmount', () => {
+    const page = document.createElement('div')
+    page.id = 'page-content'
+    document.body.appendChild(page)
+    const alreadyInert = document.createElement('div')
+    alreadyInert.setAttribute('inert', '')
+    document.body.appendChild(alreadyInert)
+
+    const { unmount, baseElement } = render(<HostTransition ready={false} onDone={() => {}} />)
+    const overlay = screen.getByRole('dialog')
+    expect(overlay).not.toHaveAttribute('inert')
+    expect(overlay.closest('[inert]')).toBeNull()
+    expect(page).toHaveAttribute('inert')
+    // The testing-library container (where the app would render) is inert too.
+    const container = baseElement.querySelector(':scope > div:not([role])')
+    expect(container).toHaveAttribute('inert')
+
+    unmount()
+    expect(page).not.toHaveAttribute('inert')
+    expect(container).not.toHaveAttribute('inert')
+    // Elements that were inert before keep it.
+    expect(alreadyInert).toHaveAttribute('inert')
+    page.remove()
+    alreadyInert.remove()
+  })
+
+  it('moves focus to the overlay', () => {
+    const btn = document.createElement('button')
+    document.body.appendChild(btn)
+    btn.focus()
+    render(<HostTransition ready={false} onDone={() => {}} />)
+    const overlay = screen.getByRole('dialog')
+    expect(overlay).toHaveAttribute('tabindex', '-1')
+    expect(document.activeElement).toBe(overlay)
+    btn.remove()
   })
 })

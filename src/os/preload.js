@@ -8,17 +8,57 @@ import { roomsCol } from './firebase/refs'
 export const READY_TIMEOUT_MS = 8000
 const DEVICE_KEY = 'os.device'
 
-function firstAuthState() {
+// A cancel token: `cancel()` runs every registered cleanup once and marks the
+// token so helpers stop starting new work.
+function createToken() {
+  const cleanups = new Set()
+  return {
+    cancelled: false,
+    onCancel(fn) {
+      cleanups.add(fn)
+      return () => cleanups.delete(fn)
+    },
+    cancel() {
+      if (this.cancelled) return
+      this.cancelled = true
+      for (const fn of [...cleanups]) fn()
+      cleanups.clear()
+    },
+  }
+}
+
+// Subscribes, resolves with the first value (null on error or cancel) and always
+// unsubscribes: on the first event, on an error and when the token is cancelled.
+function firstEvent(token, subscribe) {
   return new Promise((resolve) => {
-    const unsub = onAuthStateChanged(
-      auth,
-      (user) => {
-        unsub()
-        resolve(user)
-      },
-      () => resolve(null),
+    if (token.cancelled) return resolve(null)
+    let unsub = null
+    let settled = false
+    const stop = () => {
+      const u = unsub
+      unsub = null
+      if (u) u()
+    }
+    let offCancel = () => {}
+    const settle = (value) => {
+      if (settled) return
+      settled = true
+      offCancel()
+      resolve(value)
+      stop()
+    }
+    offCancel = token.onCancel(() => settle(null))
+    unsub = subscribe(
+      (value) => settle(value),
+      () => settle(null),
     )
+    // The callback may have fired before subscribe returned the unsubscribe.
+    if (settled) stop()
   })
+}
+
+function firstAuthState(token) {
+  return firstEvent(token, (next, error) => onAuthStateChanged(auth, next, error))
 }
 
 function rememberedHotel(uid) {
@@ -48,27 +88,16 @@ async function findHotelId(uid) {
 }
 
 // Resolves on the first rooms snapshot (server or cache) or on a listener error.
-function firstRoomsSnapshot(hotelId) {
-  return new Promise((resolve) => {
-    let unsub = null
-    let done = false
-    const finish = () => {
-      if (done) return
-      done = true
-      resolve()
-      if (unsub) unsub()
-    }
-    unsub = onSnapshot(roomsCol(hotelId), finish, finish)
-    if (done) unsub()
-  })
+function firstRoomsSnapshot(token, hotelId) {
+  return firstEvent(token, (next, error) => onSnapshot(roomsCol(hotelId), next, error))
 }
 
-async function check() {
-  const user = await firstAuthState()
-  if (!user) return
+async function check(token) {
+  const user = await firstAuthState(token)
+  if (token.cancelled || !user) return
   const hotelId = await findHotelId(user.uid)
-  if (!hotelId) return
-  await firstRoomsSnapshot(hotelId)
+  if (token.cancelled || !hotelId) return
+  await firstRoomsSnapshot(token, hotelId)
 }
 
 /**
@@ -78,12 +107,16 @@ async function check() {
  */
 export function waitUntilReady({ timeoutMs = READY_TIMEOUT_MS } = {}) {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs)
-    check()
+    const token = createToken()
+    const finish = () => {
+      clearTimeout(timer)
+      // Stop every listener and the rest of the chain, whichever way we got here.
+      token.cancel()
+      resolve()
+    }
+    const timer = setTimeout(finish, timeoutMs)
+    check(token)
       .catch(() => {})
-      .finally(() => {
-        clearTimeout(timer)
-        resolve()
-      })
+      .finally(finish)
   })
 }

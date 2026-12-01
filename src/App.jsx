@@ -11,6 +11,7 @@ import Confirmation from './pages/Confirmation.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import NotFound from './pages/NotFound.jsx'
 import Host from './pages/Host.jsx'
+import OsOpeningScreen from './components/OsOpening.jsx'
 
 // Hotel OS (and Firebase) load only when a host opens it, never in the guest chunk.
 const OsApp = lazy(() => import('./os/index.jsx'))
@@ -50,13 +51,7 @@ function App() {
             <Route
               path="/host/os/*"
               element={
-                <Suspense
-                  fallback={
-                    <div role="status" className="flex min-h-screen items-center justify-center px-4 text-base text-gray-700">
-                      Opening Hotel OS
-                    </div>
-                  }
-                >
+                <Suspense fallback={<OsOpeningScreen />}>
                   <OsApp />
                 </Suspense>
               }

@@ -9,6 +9,7 @@ import { SignIn } from './SignIn'
 import { PinSwitcher } from './PinSwitcher'
 import { RevokedScreen } from './RevokedScreen'
 import { t } from '../i18n/t'
+import OsOpeningScreen from '../../components/OsOpening.jsx'
 
 const navLink = ({ isActive }) =>
   `flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium ${
@@ -29,11 +30,7 @@ function Gate() {
   }, [deviceReady, hotelId])
 
   if (status === 'loading') {
-    return (
-      <main className="flex min-h-screen items-center justify-center px-4" aria-busy="true">
-        <p className="text-base text-gray-700">{t('session.loading')}</p>
-      </main>
-    )
+    return <OsOpeningScreen label={t('session.loading')} />
   }
   if (status === 'signedOut') return <SignIn />
   if (status === 'revoked') return <RevokedScreen />
