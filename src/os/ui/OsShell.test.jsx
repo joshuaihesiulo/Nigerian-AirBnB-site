@@ -21,6 +21,7 @@ vi.mock('../state/SessionContext', () => ({
 vi.mock('./SignIn', () => ({ SignIn: () => <p>SIGN_IN</p> }))
 vi.mock('./PinSwitcher', () => ({ PinSwitcher: () => <p>PIN_SWITCHER</p> }))
 vi.mock('./RevokedScreen', () => ({ RevokedScreen: () => <p>REVOKED</p> }))
+vi.mock('./PersistNotice', () => ({ PersistNotice: () => <p>PERSIST_NOTICE</p> }))
 
 import { OsShell } from './OsShell'
 
@@ -53,6 +54,7 @@ describe('OsShell session gate', () => {
     h.session = { status: 'loading' }
     renderShell()
     expect(screen.getByText('Loading...')).toBeInTheDocument()
+    expect(screen.queryByText('PERSIST_NOTICE')).toBeNull()
     expect(screen.queryByText('BOARD_CHILD')).toBeNull()
   })
 
@@ -71,6 +73,7 @@ describe('OsShell session gate', () => {
     expect(screen.queryByRole('link', { name: 'Setup' })).toBeNull()
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Lock' })).toBeNull()
+    expect(screen.queryByText('PERSIST_NOTICE')).toBeNull()
   })
 
   it.each(['signedOut', 'revoked', 'locked'])('status %s hides protected content even with a hotel and staff', (status) => {
@@ -94,6 +97,8 @@ describe('OsShell session gate', () => {
     expect(screen.getByRole('link', { name: 'Board' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Setup' })).toBeNull()
     expect(screen.getByText('BOARD_CHILD')).toBeInTheDocument()
+    // The storage notice mounts only in the signed-in, unlocked shell.
+    expect(screen.getByText('PERSIST_NOTICE')).toBeInTheDocument()
   })
 
   it('a manager sees Setup, and Lock calls lock', () => {

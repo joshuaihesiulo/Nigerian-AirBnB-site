@@ -3,6 +3,9 @@ import { OsShell } from './ui/OsShell'
 import { RoomBoard } from './ui/RoomBoard'
 import { SetupRooms } from './ui/SetupRooms'
 
+// Offline cold start: the service worker is registered the first time the OS opens.
+if (import.meta.env.PROD) import('./pwa.js').catch(() => {})
+
 /**
  * Route element for `/host/os/*` (mounted by App.jsx in Task 8, lazy-loaded):
  *   <Route path="/host/os/*" element={<OsApp />} />

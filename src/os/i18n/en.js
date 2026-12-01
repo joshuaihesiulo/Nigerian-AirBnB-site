@@ -86,4 +86,6 @@ export default {
   'setup.err.floor': 'Enter a whole floor number.',
   'setup.err.type': 'Choose a room type.',
   'setup.err.save': 'Could not save. Try again.',
+  'persist.label': 'Warning:',
+  'persist.refused': 'This browser may clear saved data when space runs low. Keep Hotel OS open on this device and sync often.',
 }
