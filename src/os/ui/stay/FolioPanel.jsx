@@ -3,6 +3,7 @@ import { canReverse, folioSummary } from '../../domain/folio'
 import { formatNaira } from '../../domain/money'
 import { t } from '../../i18n/t'
 import { PaymentForm } from './PaymentForm'
+import { describeLine, lineAmount } from './lineText'
 import { ChargeSheet, DiscountSheet, ReverseSheet, VerifySheet } from './FolioSheets'
 
 const smallButton =
@@ -13,21 +14,9 @@ const mainButton =
 // Bookings that can still take money entries. Cancelled and no-show stays have no folio to settle.
 const POSTABLE = ['reserved', 'in_house', 'checked_out']
 
-function describe(line, accounts) {
-  if (line.kind === 'charge') {
-    return line.chargeType === 'room_night' && line.night ? `${line.label} · ${line.night}` : line.label
-  }
-  if (line.kind === 'discount') return line.reason ? `${t('folio.discountLine')} · ${line.reason}` : t('folio.discountLine')
-  if (line.kind === 'payment') {
-    const account = accounts.find((a) => a.id === line.accountId)?.label
-    return [t(`pay.method.${line.method}`), account, line.reference].filter(Boolean).join(' · ')
-  }
-  return `${t('folio.reversalOf', { label: line.label ?? '' })}${line.reason ? ` · ${line.reason}` : ''}`
-}
-
 function Row({ line, accounts, onReverse, onVerify, onReject }) {
-  const description = describe(line, accounts)
-  const amount = line.kind === 'discount' ? `−${formatNaira(line.amountKobo)}` : formatNaira(line.amountKobo)
+  const description = describeLine(line, accounts)
+  const amount = lineAmount(line)
   const status = line.kind === 'payment' ? t(`folio.status.${line.status}`) : line.reversed ? t('folio.status.reversed') : null
   const strike = line.reversed ? 'line-through text-gray-600' : ''
   return (
@@ -226,7 +215,7 @@ export function FolioPanel({ ctx, booking, entries, settings, loading = false, e
           ctx={ctx}
           entry={raw(sheetEntry)}
           entries={entries}
-          description={describe(sheetEntry, accounts)}
+          description={describeLine(sheetEntry, accounts)}
           onSaved={saved(t('stay.what.reversed'))}
           onClose={close}
           returnFocus={returnFocus}

@@ -39,7 +39,7 @@ function Gate() {
 
   return (
     <div className="min-h-screen bg-white">
-      <header className="sticky top-0 z-30 border-b border-gray-200 bg-white">
+      <header className="sticky top-0 z-30 border-b border-gray-200 bg-white print:hidden">
         <SyncBar />
         <PersistNotice />
         <nav aria-label={t('nav.label')} className="flex flex-wrap items-center gap-1 px-2 pb-2">

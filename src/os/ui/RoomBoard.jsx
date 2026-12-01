@@ -119,14 +119,15 @@ export function RoomBoard() {
 
   // The sheet has already closed (the batch is queued). Say "Saved on this phone" now and
   // "saved" only when the server acknowledges; a later rejection is shown as an alert.
-  function checkedIn(number, { committed }) {
+  // The notice also offers "Record payment now": the stay page opens with the payment form.
+  function checkedIn(number, { id: bookingId, committed }) {
     const id = ++latestCheckIn.current
     setWalkInId(null)
     setError(null)
-    setNotice(t('walkin.queued', { number }))
+    setNotice({ text: t('walkin.queued', { number }), bookingId })
     Promise.resolve(committed).then(
       () => {
-        if (id === latestCheckIn.current) setNotice(t('walkin.saved', { number }))
+        if (id === latestCheckIn.current) setNotice({ text: t('walkin.saved', { number }), bookingId })
       },
       () => {
         setNotice(null)
@@ -162,9 +163,21 @@ export function RoomBoard() {
       )}
 
       {notice && (
-        <p role="status" className="mt-3 rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-sm text-gray-900">
-          {notice}
-        </p>
+        <div
+          role="status"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-sm text-gray-900"
+        >
+          <span>{notice.text}</span>
+          {notice.bookingId && (
+            <Link
+              to={`../stay/${notice.bookingId}?pay=1`}
+              relative="path"
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-3 font-medium text-gray-900 hover:bg-gray-100"
+            >
+              {t('walkin.recordPayment')}
+            </Link>
+          )}
+        </div>
       )}
 
       {loading && <p className="mt-4 text-sm text-gray-700">{t('board.loading')}</p>}

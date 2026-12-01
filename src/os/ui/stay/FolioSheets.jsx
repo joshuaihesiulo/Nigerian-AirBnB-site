@@ -21,7 +21,7 @@ const ERROR_CODES = [
 const errorText = (err) => t(ERROR_CODES.includes(err?.code) ? `folio.error.${err.code}` : 'folio.error.generic')
 
 /** Shared frame: title, fields, an error alert, the reason the button is disabled, submit and cancel. */
-function SheetForm({ id, title, subtitle, onSubmit, onClose, returnFocus, error, blocked, busy, submitLabel, busyLabel, children }) {
+export function SheetForm({ id, title, subtitle, onSubmit, onClose, returnFocus, error, blocked, busy, submitLabel, busyLabel, children }) {
   return (
     <ModalSheet labelledBy={`${id}-title`} onClose={onClose} returnFocus={returnFocus} closeOnBackdrop={false}>
       <form

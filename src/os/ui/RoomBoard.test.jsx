@@ -277,6 +277,26 @@ describe('RoomBoard walk-in check-in', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Room 101 check-in could not be saved')
   })
 
+  it('offers Record payment now after a walk-in, linking to the new stay with the payment form open', async () => {
+    renderBoard()
+    openRoom(/^Room 101,/)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check in' }))
+    fillAndSubmit()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const link = within(screen.getByRole('status')).getByRole('link', { name: 'Record payment now' })
+    expect(link.getAttribute('href')).toMatch(/stay\/b1\?pay=1$/)
+  })
+
+  it('does not offer Record payment now when the check-in was rejected', async () => {
+    h.walkIn.mockImplementation(async () => ({ id: 'b1', committed: Promise.reject(new Error('denied')) }))
+    renderBoard()
+    openRoom(/^Room 101,/)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check in' }))
+    fillAndSubmit()
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('link', { name: 'Record payment now' })).toBeNull()
+  })
+
   it('Cancel returns focus to the room tile', () => {
     renderBoard()
     const tile = openRoom(/^Room 101,/)

@@ -144,3 +144,13 @@ describe('OsShell sync session', () => {
     expect(h.start).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('OsShell printing', () => {
+  it('hides the sync bar and nav when printing so a receipt prints alone', () => {
+    h.session = ready('reception')
+    renderShell()
+    const header = screen.getByRole('navigation').closest('header')
+    expect(header).toHaveClass('print:hidden')
+    expect(screen.getByText('BOARD_CHILD').closest('header')).toBeNull()
+  })
+})

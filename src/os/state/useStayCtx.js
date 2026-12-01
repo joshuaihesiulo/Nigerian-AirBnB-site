@@ -12,7 +12,7 @@ import { auth } from '../firebase/client'
 export function useStayCtx() {
   const { hotelId, staff } = useSession()
   const { bookings, loading: bookingsLoading, error: bookingsError } = useBookings(hotelId)
-  const { settings } = useHotel(hotelId)
+  const { hotel, settings } = useHotel(hotelId)
 
   const ctx = useMemo(
     () => ({
@@ -26,5 +26,5 @@ export function useStayCtx() {
     [hotelId, staff, settings, bookings, bookingsLoading],
   )
 
-  return { ctx, hotelId, staff, settings, bookings, bookingsLoading, bookingsError }
+  return { ctx, hotelId, staff, hotel, settings, bookings, bookingsLoading, bookingsError }
 }

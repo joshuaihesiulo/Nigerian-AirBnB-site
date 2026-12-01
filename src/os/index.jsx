@@ -4,7 +4,7 @@ import { RoomBoard } from './ui/RoomBoard'
 import { SetupRooms } from './ui/SetupRooms'
 import { TodayLists } from './ui/stay/TodayLists'
 import { ReservationForm } from './ui/stay/ReservationForm'
-import { StayPagePlaceholder } from './ui/stay/StayPagePlaceholder'
+import { StayPage } from './ui/stay/StayPage'
 
 // Offline cold start: the service worker is registered the first time the OS opens.
 if (import.meta.env.PROD) import('./pwa.js').catch(() => {})
@@ -22,8 +22,7 @@ export default function OsApp() {
         <Route path="board" element={<RoomBoard />} />
         <Route path="today" element={<TodayLists />} />
         <Route path="reserve" element={<ReservationForm />} />
-        {/* Placeholder until Plan 2 Task 8 adds the real stay page. */}
-        <Route path="stay/:bookingId" element={<StayPagePlaceholder />} />
+        <Route path="stay/:bookingId" element={<StayPage />} />
         <Route path="setup" element={<SetupRooms />} />
         <Route path="*" element={<Navigate to="board" replace />} />
       </Route>

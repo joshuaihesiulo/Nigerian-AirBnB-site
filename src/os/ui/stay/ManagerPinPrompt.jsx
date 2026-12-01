@@ -17,7 +17,7 @@ const label = 'mb-1 block text-sm font-medium text-gray-800'
  * code and the same device lockout counter as the staff switcher. Calls onApproved(managerId)
  * only after a correct PIN; a wrong PIN or a lockout approves nothing.
  */
-export function ManagerPinPrompt({ onApproved, onClose, returnFocus }) {
+export function ManagerPinPrompt({ onApproved, onClose, returnFocus, intro }) {
   const { hotelId } = useSession()
   const [managers, setManagers] = useState(null)
   const [managerId, setManagerId] = useState('')
@@ -74,7 +74,7 @@ export function ManagerPinPrompt({ onApproved, onClose, returnFocus }) {
         <h2 id="manager-title" className="text-xl font-semibold text-gray-900">
           {t('manager.title')}
         </h2>
-        <p className="mt-1 text-sm text-gray-700">{t('manager.intro')}</p>
+        <p className="mt-1 text-sm text-gray-700">{intro ?? t('manager.intro')}</p>
 
         {managers === null && <p className="mt-4 text-sm text-gray-700">{t('manager.loading')}</p>}
         {managers?.length === 0 && <p className="mt-4 text-sm text-gray-900">{t('manager.none')}</p>}
