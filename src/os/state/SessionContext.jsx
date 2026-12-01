@@ -6,36 +6,16 @@ import {
   where,
   getDocs,
   getDocsFromCache,
-  doc,
-  getDoc,
   terminate,
   clearIndexedDbPersistence,
 } from 'firebase/firestore'
 import { auth, db } from '../firebase/client'
-import { staffCol } from '../firebase/refs'
-import { verifyPin, lockoutState, registerFailure } from '../domain/pin'
+import { checkStaffPin, readJson, writeJson } from './pinCheck'
 
 export const IDLE_MS = 300000
-const ATTEMPTS_KEY = 'os.pin.attempts'
 const DEVICE_KEY = 'os.device'
 
 const SessionContext = createContext(null)
-
-const readJson = (key) => {
-  try {
-    return JSON.parse(localStorage.getItem(key))
-  } catch {
-    return null
-  }
-}
-const writeJson = (key, value) => {
-  try {
-    if (value === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // storage unavailable: lockout then only lasts for this page load
-  }
-}
 
 async function findDevice(uid) {
   const q = query(collectionGroup(db, 'devices'), where('uid', '==', uid))
@@ -134,32 +114,12 @@ export function SessionProvider({ children }) {
 
   const switchStaff = useCallback(
     async (staffId, pin) => {
-      const now = Date.now()
-      const attempts = readJson(ATTEMPTS_KEY)
-      const lock0 = lockoutState(attempts, now)
-      if (lock0.locked) return { ok: false, reason: 'locked', remainingMs: lock0.remainingMs }
-
-      let data = null
-      try {
-        const snap = await getDoc(doc(staffCol(state.hotelId), staffId))
-        data = snap.exists() ? snap.data() : null
-      } catch {
-        data = null
-      }
-      const good = data ? await verifyPin(pin, data.salt, data.pinHash) : false
-      if (good) {
-        writeJson(ATTEMPTS_KEY, null)
-        setState((s) => ({
-          ...s,
-          status: 'ready',
-          staff: { id: staffId, name: data.name, role: data.role },
-        }))
+      const res = await checkStaffPin(state.hotelId, staffId, pin)
+      if (res.ok) {
+        setState((s) => ({ ...s, status: 'ready', staff: res.staff }))
         return { ok: true }
       }
-      const next = registerFailure(attempts, now)
-      writeJson(ATTEMPTS_KEY, next)
-      const after = lockoutState(next, now)
-      if (after.locked) return { ok: false, reason: 'locked', remainingMs: after.remainingMs }
+      if (res.reason === 'locked') return { ok: false, reason: 'locked', remainingMs: res.remainingMs }
       return { ok: false, reason: 'wrong' }
     },
     [state.hotelId],
