@@ -1,17 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within, fireEvent } from '@testing-library/react'
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { ROOM_STATUSES, statusLabel } from '../domain/roomStatus'
+import { DEFAULT_SETTINGS } from '../domain/settings'
 
 const h = vi.hoisted(() => ({
   session: null,
   rooms: { rooms: [], loading: false, fromCache: false },
   setRoomStatus: vi.fn(async () => {}),
+  walkIn: vi.fn(),
 }))
 
 vi.mock('../firebase/client', () => ({ db: {}, auth: { currentUser: { uid: 'dev1' } } }))
+vi.mock('../firebase/refs', () => ({ guestDoc: (hotelId, id) => ({ path: `hotels/${hotelId}/guests/${id}` }) }))
 vi.mock('../state/SessionContext', () => ({ useSession: () => h.session }))
 vi.mock('../state/useRooms', () => ({ useRooms: () => h.rooms }))
+vi.mock('../state/useRoomTypes', () => ({
+  useRoomTypes: () => ({ types: [{ id: 'standard', name: 'Standard', rateKobo: 1500000, capacity: 2 }], loading: false }),
+}))
+vi.mock('../state/useBookings', () => ({ useBookings: () => ({ bookings: [], loading: false, error: null }) }))
+vi.mock('../state/useHotel', () => ({ useHotel: () => ({ hotel: null, settings: DEFAULT_SETTINGS, loading: false }) }))
+vi.mock('../state/actionBase', () => ({ readDoc: async () => null }))
+vi.mock('../state/stayActions', () => ({ walkIn: (...a) => h.walkIn(...a) }))
 vi.mock('../state/roomActions', async () => {
   const actual = await vi.importActual('../state/roomActions')
   return { ...actual, setRoomStatus: (...a) => h.setRoomStatus(...a) }
@@ -186,5 +196,93 @@ describe('RoomBoard dialog accessibility', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('alert')).toHaveTextContent('That room was removed, so its sheet was closed.')
     expect(container).not.toHaveAttribute('inert')
+  })
+})
+
+describe('RoomBoard walk-in check-in', () => {
+  const openRoom = (name) => {
+    const tile = screen.getByRole('button', { name })
+    tile.focus()
+    fireEvent.click(tile)
+    return tile
+  }
+  const fillAndSubmit = () => {
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Phone number'), { target: { value: '0803 123 4567' } })
+    fireEvent.change(within(dialog).getByLabelText('Full name'), { target: { value: 'Ada Obi' } })
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Guest agrees' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check in' }))
+  }
+
+  beforeEach(() => {
+    h.walkIn.mockReset()
+    h.walkIn.mockImplementation(async () => ({ id: 'b1', committed: new Promise(() => {}) }))
+  })
+
+  it('offers Check in on a vacant clean room and opens the walk-in sheet with the room type rate', () => {
+    renderBoard()
+    openRoom(/^Room 101,/)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check in' }))
+    const sheet = screen.getByRole('dialog')
+    expect(sheet).toHaveAccessibleName('Check in room 101')
+    expect(within(sheet).getByLabelText('Rate per night (₦)')).toHaveValue('15000')
+  })
+
+  it('offers Check in on an inspected room', () => {
+    renderBoard()
+    openRoom(/^Room 105,/)
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check in' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['Room 102,', 'occupied'],
+    ['Room 103,', 'dirty'],
+    ['Room 104,', 'being cleaned'],
+    ['Room 106,', 'out of order'],
+  ])('does not offer Check in on %s (%s)', (prefix) => {
+    renderBoard()
+    openRoom(new RegExp(`^${prefix}`))
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Check in' })).toBeNull()
+  })
+
+  it('closes the sheet once queued, while committed is pending, and says Saved on this phone', async () => {
+    renderBoard()
+    openRoom(/^Room 101,/)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check in' }))
+    fillAndSubmit()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(h.walkIn).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('status')).toHaveTextContent('Room 101 checked in. Saved on this phone.')
+  })
+
+  it('says saved only once the server acknowledged', async () => {
+    let ack
+    h.walkIn.mockImplementation(async () => ({ id: 'b1', committed: new Promise((r) => { ack = r }) }))
+    renderBoard()
+    openRoom(/^Room 101,/)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check in' }))
+    fillAndSubmit()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('status')).not.toHaveTextContent('checked in and saved')
+    ack()
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Room 101 checked in and saved.'))
+  })
+
+  it('shows an alert when the queued check-in is later rejected', async () => {
+    h.walkIn.mockImplementation(async () => ({ id: 'b1', committed: Promise.reject(new Error('denied')) }))
+    renderBoard()
+    openRoom(/^Room 101,/)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check in' }))
+    fillAndSubmit()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Room 101 check-in could not be saved')
+  })
+
+  it('Cancel returns focus to the room tile', () => {
+    renderBoard()
+    const tile = openRoom(/^Room 101,/)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check in' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(tile).toHaveFocus()
   })
 })
