@@ -35,6 +35,19 @@ const history = (over = {}) => ({
   ...over,
 })
 
+// A valid ledger entry written by device u1.
+const ledgerEntry = (over = {}) => ({
+  kind: 'payment',
+  bookingId: 'b1',
+  amountKobo: 500000,
+  label: 'Cash',
+  staffId: 's1',
+  deviceId: 'u1',
+  at: serverTimestamp(),
+  clientAt: Date.now(),
+  ...over,
+})
+
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-solace-rules',
@@ -78,7 +91,7 @@ describe('firestore rules', () => {
 
   it('allows ledger create, denies update and delete', async () => {
     const db = env.authenticatedContext('u1').firestore()
-    await assertSucceeds(addDoc(collection(db, 'hotels/h1/ledger'), { amountKobo: 5000 }))
+    await assertSucceeds(addDoc(collection(db, 'hotels/h1/ledger'), ledgerEntry()))
     await assertFails(updateDoc(doc(db, 'hotels/h1/ledger/l1'), { amountKobo: 1 }))
     await assertFails(deleteDoc(doc(db, 'hotels/h1/ledger/l1')))
   })
@@ -249,5 +262,116 @@ describe('firestore rules', () => {
   it('denies everything outside hotels by default', async () => {
     const db = env.authenticatedContext('u1').firestore()
     await assertFails(getDoc(doc(db, 'other/x')))
+  })
+})
+
+// ---- Plan 2 Task 3: bookings, events, guests, ledger validation ----
+const booking = (over = {}) => ({
+  ref: 'FD-0001',
+  guestId: 'p2348012345678',
+  guestName: 'Ada',
+  guestPhone: '+2348012345678',
+  source: 'walk_in',
+  roomId: 'r1',
+  roomTypeId: 'std',
+  arrival: '2026-12-01',
+  departure: '2026-12-03',
+  rateKobo: 2500000,
+  rateReason: '',
+  status: 'in_house',
+  notes: '',
+  createdAt: serverTimestamp(),
+  createdBy: 's1',
+  deviceId: 'u1',
+  updatedAt: serverTimestamp(),
+  updatedBy: 's1',
+  ...over,
+})
+const bevent = (over = {}) => ({
+  type: 'created',
+  data: {},
+  reason: '',
+  staffId: 's1',
+  deviceId: 'u1',
+  at: serverTimestamp(),
+  clientAt: Date.now(),
+  ...over,
+})
+
+describe('bookings, guests and ledger rules', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore()
+      await setDoc(doc(db, 'hotels/h1/bookings/b1'), { ref: 'FD-0001', source: 'walk_in', rateKobo: 100, status: 'reserved', roomId: 'r1', departure: '2026-12-03' })
+      await setDoc(doc(db, 'hotels/h1/bookings/b1/events/e1'), { type: 'created' })
+      await setDoc(doc(db, 'hotels/h1/guests/p1'), { name: 'Ada' })
+      await setDoc(doc(db, 'hotels/h2/bookings/b1'), { ref: 'X' })
+    })
+  })
+
+  it('allows a booking create by the device, denies a forged deviceId or bad status', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1/bookings/b2'), booking()))
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1/bookings/b3'), booking({ status: 'reserved' })))
+    await assertFails(setDoc(doc(db, 'hotels/h1/bookings/b4'), booking({ deviceId: 'someone-else' })))
+    await assertFails(setDoc(doc(db, 'hotels/h1/bookings/b5'), booking({ status: 'checked_out' })))
+  })
+
+  it('allows updating status, roomId, departure; denies ref, source, rateKobo', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(updateDoc(doc(db, 'hotels/h1/bookings/b1'), { status: 'in_house', updatedAt: serverTimestamp(), updatedBy: 's1' }))
+    await assertSucceeds(updateDoc(doc(db, 'hotels/h1/bookings/b1'), { roomId: 'r2', departure: '2026-12-05' }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/b1'), { status: 'bogus' }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/b1'), { ref: 'FD-9999' }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/b1'), { source: 'phone' }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/b1'), { rateKobo: 1 }))
+  })
+
+  it('denies booking delete, even for an owner', async () => {
+    await assertFails(deleteDoc(doc(env.authenticatedContext('u1').firestore(), 'hotels/h1/bookings/b1')))
+    await assertFails(deleteDoc(doc(env.authenticatedContext('owner1').firestore(), 'hotels/h1/bookings/b1')))
+  })
+
+  it('allows a booking event create, denies update, delete and bad events', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(addDoc(collection(db, 'hotels/h1/bookings/b1/events'), bevent()))
+    await assertFails(addDoc(collection(db, 'hotels/h1/bookings/b1/events'), bevent({ deviceId: 'other' })))
+    await assertFails(addDoc(collection(db, 'hotels/h1/bookings/b1/events'), bevent({ at: Timestamp.fromMillis(1) })))
+    await assertFails(addDoc(collection(db, 'hotels/h1/bookings/b1/events'), bevent({ type: 'teleported' })))
+    await assertFails(addDoc(collection(db, 'hotels/h1/bookings/b1/events'), bevent({ extra: 1 })))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/bookings/b1/events/e1'), { type: 'cancelled' }))
+    await assertFails(deleteDoc(doc(db, 'hotels/h1/bookings/b1/events/e1')))
+    await assertFails(deleteDoc(doc(env.authenticatedContext('owner1').firestore(), 'hotels/h1/bookings/b1/events/e1')))
+  })
+
+  it('validates ledger entries: float, negative, unknown kind, forged device denied; valid ok', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const col = collection(db, 'hotels/h1/ledger')
+    await assertFails(addDoc(col, ledgerEntry({ amountKobo: 10.5 })))
+    await assertFails(addDoc(col, ledgerEntry({ amountKobo: -1 })))
+    await assertFails(addDoc(col, ledgerEntry({ kind: 'gift' })))
+    await assertFails(addDoc(col, ledgerEntry({ deviceId: 'other' })))
+    await assertFails(addDoc(col, ledgerEntry({ at: Timestamp.fromMillis(1) })))
+    await assertSucceeds(addDoc(col, ledgerEntry()))
+    for (const kind of ['charge', 'discount', 'verification', 'reversal']) {
+      await assertSucceeds(addDoc(col, ledgerEntry({ kind })))
+    }
+  })
+
+  it('lets a device write guests (merge) but never delete them', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1/guests/p2'), { name: 'Bo', phone: '+234801' }, { merge: true }))
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1/guests/p2'), { fields: { address: 'x' } }, { merge: true }))
+    await assertSucceeds(getDoc(doc(db, 'hotels/h1/guests/p1')))
+    await assertFails(deleteDoc(doc(db, 'hotels/h1/guests/p1')))
+    await assertFails(deleteDoc(doc(env.authenticatedContext('owner1').firestore(), 'hotels/h1/guests/p1')))
+  })
+
+  it('denies a device of h1 reading or writing h2 bookings and guests', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(getDoc(doc(db, 'hotels/h2/bookings/b1')))
+    await assertFails(setDoc(doc(db, 'hotels/h2/bookings/b9'), booking()))
+    await assertFails(setDoc(doc(db, 'hotels/h2/guests/p1'), { name: 'x' }))
+    await assertFails(addDoc(collection(db, 'hotels/h2/bookings/b1/events'), bevent()))
   })
 })

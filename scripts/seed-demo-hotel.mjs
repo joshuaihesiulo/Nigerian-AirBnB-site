@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { getFirestore } from 'firebase-admin/firestore'
 import { parseArgs, initAdmin } from './_admin.mjs'
 import { hashPin } from '../src/os/domain/pin.js'
+import { DEFAULT_SETTINGS } from '../src/os/domain/settings.js'
 
 const args = parseArgs(process.argv.slice(2))
 if (!args.hotel) {
@@ -15,7 +16,19 @@ initAdmin(!!args.emulator)
 const db = getFirestore()
 const base = `hotels/${args.hotel}`
 
-await db.doc(base).set({ name: 'Demo Hotel', currency: 'NGN', checkIn: '14:00', checkOut: '12:00' })
+await db.doc(base).set({
+  name: 'Demo Hotel',
+  currency: 'NGN',
+  checkIn: '14:00',
+  checkOut: '12:00',
+  settings: {
+    ...DEFAULT_SETTINGS,
+    paymentAccounts: [
+      { id: 'pos-1', label: 'Moniepoint POS', kind: 'pos' },
+      { id: 'bank-1', label: 'GTBank transfer', kind: 'bank' },
+    ],
+  },
+})
 
 const types = [
   { id: 'standard', name: 'Standard', rateKobo: 25000 * 100, capacity: 2 },

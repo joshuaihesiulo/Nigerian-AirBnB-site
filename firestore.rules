@@ -28,8 +28,44 @@ service cloud.firestore {
       // Posted money records are append-only.
       match /ledger/{entryId} {
         allow read: if deviceOk(hotelId);
-        allow create: if deviceOk(hotelId);
+        allow create: if deviceOk(hotelId)
+          && request.resource.data.amountKobo is int
+          && request.resource.data.amountKobo >= 0
+          && request.resource.data.kind in ['charge', 'discount', 'payment', 'verification', 'reversal']
+          && request.resource.data.deviceId == request.auth.uid
+          && request.resource.data.at == request.time;
         allow update, delete: if false;
+      }
+
+      // Booking head: staff may only move status, room or departure afterwards.
+      match /bookings/{bookingId} {
+        allow read: if deviceOk(hotelId);
+        allow create: if deviceOk(hotelId)
+          && request.resource.data.deviceId == request.auth.uid
+          && request.resource.data.status in ['reserved', 'in_house'];
+        allow update: if deviceOk(hotelId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'roomId', 'departure', 'updatedAt', 'updatedBy'])
+          && request.resource.data.status in ['reserved', 'in_house', 'checked_out', 'cancelled', 'no_show'];
+        allow delete: if false;
+
+        // Stay events are append-only, stamped by the server.
+        match /events/{eventId} {
+          allow read: if deviceOk(hotelId);
+          allow create: if deviceOk(hotelId)
+            && request.resource.data.keys()
+                 .hasOnly(['type', 'data', 'reason', 'staffId', 'deviceId', 'at', 'clientAt'])
+            && request.resource.data.type in ['created', 'checked_in', 'extended', 'moved', 'checked_out', 'cancelled', 'no_show']
+            && request.resource.data.at == request.time
+            && request.resource.data.deviceId == request.auth.uid;
+          allow update, delete: if false;
+        }
+      }
+
+      match /guests/{guestId} {
+        allow read: if deviceOk(hotelId);
+        allow create, update: if deviceOk(hotelId);
+        allow delete: if false;
       }
 
       match /devices/{uid} {
@@ -75,7 +111,8 @@ service cloud.firestore {
       // subcollection cannot be edited through this recursive wildcard.
       match /{sub}/{docId=**} {
         allow read, write: if deviceOk(hotelId)
-          && sub != 'ledger' && sub != 'devices' && sub != 'staff' && sub != 'rooms';
+          && sub != 'ledger' && sub != 'devices' && sub != 'staff' && sub != 'rooms'
+          && sub != 'bookings' && sub != 'guests';
       }
     }
 

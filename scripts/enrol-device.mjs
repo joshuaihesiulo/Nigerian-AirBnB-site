@@ -8,7 +8,7 @@ import { parseArgs, initAdmin } from './_admin.mjs'
 const args = parseArgs(process.argv.slice(2))
 const ROLES = ['owner', 'manager', 'reception']
 if (!args.hotel || !args.email || !ROLES.includes(args.role)) {
-  console.error('Usage: enrol-device.mjs --hotel <id> --email <e> --role <owner|manager|reception> [--emulator]')
+  console.error('Usage: enrol-device.mjs --hotel <id> --email <e> --role <owner|manager|reception> [--prefix FD] [--emulator]')
   process.exit(1)
 }
 
@@ -26,10 +26,25 @@ try {
   user = await auth.createUser({ email: args.email, password: tempPassword })
 }
 
+const label = args.label || args.email
+// Booking refs start with the device prefix: 2 to 4 upper-case letters, unique per hotel.
+const prefix = typeof args.prefix === 'string'
+  ? args.prefix
+  : label.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2)
+if (!/^[A-Z]{2,4}$/.test(prefix)) {
+  console.error(`Invalid prefix "${prefix}": use 2 to 4 upper-case letters (--prefix FD).`)
+  process.exit(1)
+}
+const clash = await db.collection(`hotels/${args.hotel}/devices`).where('prefix', '==', prefix).get()
+if (clash.docs.some((d) => d.id !== user.uid)) {
+  console.error(`Prefix ${prefix} is already used by another device at hotel ${args.hotel}. Pass --prefix with different letters.`)
+  process.exit(1)
+}
+
 await db.doc(`hotels/${args.hotel}/devices/${user.uid}`).set(
-  { uid: user.uid, role: args.role, enrolledAt: FieldValue.serverTimestamp(), label: args.label || args.email },
+  { uid: user.uid, role: args.role, enrolledAt: FieldValue.serverTimestamp(), label, prefix },
   { merge: true },
 )
 
-console.log(`Enrolled ${args.email} (uid ${user.uid}) as ${args.role} at hotel ${args.hotel}`)
+console.log(`Enrolled ${args.email} (uid ${user.uid}) as ${args.role} at hotel ${args.hotel} (prefix ${prefix})`)
 console.log(tempPassword ? `Temporary password: ${tempPassword}` : 'Existing user: password unchanged.')

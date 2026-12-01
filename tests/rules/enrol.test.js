@@ -34,6 +34,29 @@ describe('enrol-device', () => {
   })
 })
 
+describe('device prefix', () => {
+  const enrol = (email, extra = []) =>
+    execFileSync('node', ['scripts/enrol-device.mjs', '--hotel', 'enrol-pfx', '--email', email, '--role', 'reception', '--emulator', ...extra], {
+      env: process.env, encoding: 'utf8', stdio: 'pipe',
+    })
+
+  it('stores an explicit --prefix and rejects a duplicate in the same hotel', async () => {
+    enrol('a@example.com', ['--prefix', 'FD'])
+    const user = await getAuth().getUserByEmail('a@example.com')
+    const snap = await getFirestore().doc(`hotels/enrol-pfx/devices/${user.uid}`).get()
+    expect(snap.data().prefix).toBe('FD')
+    expect(() => enrol('b@example.com', ['--prefix', 'FD'])).toThrow()
+    expect(() => enrol('c@example.com', ['--prefix', 'f'])).toThrow()
+  }, 240000)
+
+  it('derives two letters from the label when no --prefix is given', async () => {
+    enrol('zed@example.com')
+    const user = await getAuth().getUserByEmail('zed@example.com')
+    const snap = await getFirestore().doc(`hotels/enrol-pfx/devices/${user.uid}`).get()
+    expect(snap.data().prefix).toBe('ZE')
+  })
+})
+
 describe('seed-demo-hotel', () => {
   it('writes 12 rooms, 2 room types and 3 staff', async () => {
     run('scripts/seed-demo-hotel.mjs', ['--hotel', 'seed-h1', '--emulator'])
@@ -43,5 +66,7 @@ describe('seed-demo-hotel', () => {
     expect((await db.collection('hotels/seed-h1/staff').get()).size).toBe(3)
     const hotel = (await db.doc('hotels/seed-h1').get()).data()
     expect(hotel.currency).toBe('NGN')
+    expect(hotel.settings.checkoutWithBalance).toBe('warn')
+    expect(hotel.settings.paymentAccounts.map((a) => a.id)).toEqual(['pos-1', 'bank-1'])
   })
 })
