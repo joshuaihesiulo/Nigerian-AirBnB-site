@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { db } from '../firebase/client'
 import { SessionProvider, useSession } from '../state/SessionContext'
 import { startSyncWatch, resetSyncSession } from '../state/useSyncStatus'
+import { useNavCounts } from '../state/useNavCounts'
 import { isManagerRole } from '../domain/roles'
 import { SyncBar } from './SyncBar'
 import { PersistNotice } from './PersistNotice'
@@ -30,6 +31,9 @@ function Gate() {
     return () => resetSyncSession()
   }, [deviceReady, hotelId])
 
+  // Hooks first: the counts only listen once a staff member is signed in.
+  const counts = useNavCounts(status === 'ready' && staff ? hotelId : null)
+
   if (status === 'loading') {
     return <OsOpeningScreen label={t('session.loading')} />
   }
@@ -52,9 +56,25 @@ function Gate() {
           <NavLink to="reserve" className={navLink}>
             {t('nav.reserve')}
           </NavLink>
+          <NavLink to="payments" className={navLink}>
+            {counts.unverified > 0 ? t('nav.paymentsCount', { count: counts.unverified }) : t('nav.payments')}
+          </NavLink>
+          <NavLink to="search" className={navLink}>
+            {t('nav.search')}
+          </NavLink>
+          {counts.conflicts > 0 && (
+            <NavLink to="conflicts" className={navLink}>
+              {t('nav.conflictsCount', { count: counts.conflicts })}
+            </NavLink>
+          )}
           {isManagerRole(staff.role) && (
             <NavLink to="setup" className={navLink}>
               {t('nav.setup')}
+            </NavLink>
+          )}
+          {isManagerRole(staff.role) && (
+            <NavLink to="settings" className={navLink}>
+              {t('nav.settings')}
             </NavLink>
           )}
           <span className="ml-auto truncate px-2 text-sm text-gray-600">{t('nav.signedInAs', { name: staff.name })}</span>

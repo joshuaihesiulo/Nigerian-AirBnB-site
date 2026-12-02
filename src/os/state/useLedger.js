@@ -75,5 +75,5 @@ export function useLedger(hotelId, opts = {}) {
     })
   }, [raw, unverified])
 
-  return { entries, loading: value.loading, error: value.error }
+  return { entries, all: raw, loading: value.loading, error: value.error }
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within, fireEvent, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { lagosToday, addDays } from '../domain/dates'
 import { ROOM_STATUSES, statusLabel } from '../domain/roomStatus'
 import { DEFAULT_SETTINGS } from '../domain/settings'
 
@@ -9,6 +10,9 @@ const h = vi.hoisted(() => ({
   rooms: { rooms: [], loading: false, fromCache: false },
   setRoomStatus: vi.fn(async () => {}),
   walkIn: vi.fn(),
+  bookings: { bookings: [], loading: false, error: null },
+  ledger: { entries: [], loading: false, error: null },
+  settings: null,
 }))
 
 vi.mock('../firebase/client', () => ({ db: {}, auth: { currentUser: { uid: 'dev1' } } }))
@@ -18,8 +22,9 @@ vi.mock('../state/useRooms', () => ({ useRooms: () => h.rooms }))
 vi.mock('../state/useRoomTypes', () => ({
   useRoomTypes: () => ({ types: [{ id: 'standard', name: 'Standard', rateKobo: 1500000, capacity: 2 }], loading: false }),
 }))
-vi.mock('../state/useBookings', () => ({ useBookings: () => ({ bookings: [], loading: false, error: null }) }))
-vi.mock('../state/useHotel', () => ({ useHotel: () => ({ hotel: null, settings: DEFAULT_SETTINGS, loading: false }) }))
+vi.mock('../state/useBookings', () => ({ useBookings: () => h.bookings }))
+vi.mock('../state/useLedger', () => ({ useLedger: () => h.ledger }))
+vi.mock('../state/useHotel', () => ({ useHotel: () => ({ hotel: null, settings: h.settings ?? DEFAULT_SETTINGS, loading: false }) }))
 vi.mock('../state/actionBase', () => ({ readDoc: async () => null }))
 vi.mock('../state/stayActions', () => ({ walkIn: (...a) => h.walkIn(...a) }))
 vi.mock('../state/roomActions', async () => {
@@ -47,6 +52,9 @@ beforeEach(() => {
   h.setRoomStatus.mockClear()
   h.session = { hotelId: 'h1', staff: { id: 'rec', name: 'Ada', role: 'reception' } }
   h.rooms = { rooms: seeded(), loading: false, fromCache: false }
+  h.bookings = { bookings: [], loading: false, error: null }
+  h.ledger = { entries: [], loading: false, error: null }
+  h.settings = null
 })
 
 describe('RoomBoard', () => {
@@ -304,5 +312,75 @@ describe('RoomBoard walk-in check-in', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(tile).toHaveFocus()
+  })
+})
+
+describe('RoomBoard badges', () => {
+  const today = lagosToday()
+  const stay = (over) => ({
+    id: 'b1', ref: 'FD-0001', guestName: 'Ada Obi', roomId: '102', arrival: addDays(today, -1), departure: addDays(today, 2),
+    status: 'in_house', ...over,
+  })
+  const reported = { id: 'p1', kind: 'payment', method: 'transfer', amountKobo: 500000, bookingId: 'b1', clientAt: 1 }
+  const tile = (n) => screen.getByRole('button', { name: new RegExp(`^Room ${n},`) })
+
+  it('shows the guest and the leaving date on an occupied room', () => {
+    h.bookings = { bookings: [stay()], loading: false, error: null }
+    renderBoard()
+    expect(within(tile(102)).getByText(`Ada Obi · leaves ${addDays(today, 2)}`)).toBeVisible()
+  })
+
+  it('shows Arriving today with the guest for a reserved arrival', () => {
+    h.bookings = { bookings: [stay({ id: 'b2', roomId: '101', status: 'reserved', arrival: today })], loading: false, error: null }
+    renderBoard()
+    expect(within(tile(101)).getByText('Arriving today: Ada Obi')).toBeVisible()
+  })
+
+  it('shows Awaiting payment confirmation as text when the rule is on and a payment is reported', () => {
+    h.bookings = { bookings: [stay()], loading: false, error: null }
+    h.ledger = { entries: [reported], loading: false, error: null }
+    renderBoard()
+    expect(within(tile(102)).getByText('Awaiting payment confirmation')).toBeVisible()
+  })
+
+  it('does not show it when the rule is off, or when nothing is reported', () => {
+    h.bookings = { bookings: [stay()], loading: false, error: null }
+    h.ledger = { entries: [reported], loading: false, error: null }
+    h.settings = { ...DEFAULT_SETTINGS, roomReadyAfterVerified: false }
+    const { unmount } = renderBoard()
+    expect(screen.queryByText('Awaiting payment confirmation')).toBeNull()
+    unmount()
+    h.settings = null
+    h.ledger = { entries: [], loading: false, error: null }
+    renderBoard()
+    expect(screen.queryByText('Awaiting payment confirmation')).toBeNull()
+  })
+
+  it('shows Double booked as text on a room with two overlapping active bookings', () => {
+    h.bookings = {
+      bookings: [
+        stay({ id: 'b1', roomId: '101', status: 'reserved', arrival: addDays(today, 3), departure: addDays(today, 5) }),
+        stay({ id: 'b2', ref: 'FD-0002', roomId: '101', status: 'reserved', arrival: addDays(today, 4), departure: addDays(today, 6) }),
+      ],
+      loading: false,
+      error: null,
+    }
+    renderBoard()
+    expect(within(tile(101)).getByText('Double booked')).toBeVisible()
+    expect(screen.getAllByText('Double booked')).toHaveLength(1)
+  })
+
+  it('tapping an occupied room with a stay opens its stay page', () => {
+    h.bookings = { bookings: [stay()], loading: false, error: null }
+    render(
+      <MemoryRouter initialEntries={['/host/os/board']}>
+        <Routes>
+          <Route path="/host/os/board" element={<RoomBoard />} />
+          <Route path="/host/os/stay/:id" element={<p>STAY_OPENED</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    fireEvent.click(tile(102))
+    expect(screen.getByText('STAY_OPENED')).toBeInTheDocument()
   })
 })

@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '../state/SessionContext'
 import { useRooms } from '../state/useRooms'
+import { useBookings } from '../state/useBookings'
+import { useLedger } from '../state/useLedger'
+import { useHotel } from '../state/useHotel'
+import { findConflicts } from '../domain/stay'
+import { lagosToday } from '../domain/dates'
 import { setRoomStatus } from '../state/roomActions'
 import { allowedTargets, isManagerRole } from '../domain/roles'
 import { isAvailable } from '../domain/roomStatus'
@@ -83,6 +88,38 @@ export function RoomBoard() {
   const [error, setError] = useState(null)
   const latestCheckIn = useRef(0)
   const role = staff?.role
+  const navigate = useNavigate()
+  const { bookings } = useBookings(hotelId)
+  const { entries: unverified } = useLedger(hotelId, { unverified: true })
+  const { settings } = useHotel(hotelId)
+
+  // Per room: the guest line, the payment gate and the double-booking flag, all as text.
+  const badges = useMemo(() => {
+    const today = lagosToday()
+    const doubleBooked = new Set(findConflicts(bookings).map((c) => c.roomId))
+    const reportedBy = new Set(unverified.filter((p) => p.amountKobo > 0).map((p) => p.bookingId))
+    const out = new Map()
+    for (const b of bookings) {
+      let entry = out.get(b.roomId)
+      if (!entry) {
+        entry = { lines: [], stayId: null }
+        out.set(b.roomId, entry)
+      }
+      if (b.status === 'in_house') {
+        entry.stayId = b.id
+        entry.lines.push(t('board.leaves', { guest: b.guestName, date: b.departure }))
+        if (settings.roomReadyAfterVerified && reportedBy.has(b.id)) entry.lines.push(t('board.awaitingPayment'))
+      } else if (b.status === 'reserved' && b.arrival === today) {
+        entry.lines.push(t('board.arrivingToday', { guest: b.guestName }))
+      }
+    }
+    for (const id of doubleBooked) {
+      const entry = out.get(id) ?? { lines: [], stayId: null }
+      entry.lines.push(t('board.doubleBooked'))
+      out.set(id, entry)
+    }
+    return out
+  }, [bookings, unverified, settings.roomReadyAfterVerified])
   const open = rooms.find((r) => r.id === openId) ?? null
   const walkInRoom = rooms.find((r) => r.id === walkInId) ?? null
   const openerRef = useRef(null)
@@ -194,23 +231,37 @@ export function RoomBoard() {
       )}
 
       <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-        {rooms.map((room) => (
-          <li key={room.id}>
-            <button
-              type="button"
-              aria-label={t('board.roomLabel', { number: room.number, status: statusText(room.status) })}
-              onClick={(e) => {
-                openerRef.current = e.currentTarget
-                setOpenId(room.id)
-              }}
-              data-status={room.status}
-              className={`flex min-h-[88px] w-full flex-col items-start justify-between rounded-xl border-2 p-3 text-left ${TILE[room.status] ?? TILE.vacant_clean}`}
-            >
-              <span className="text-2xl font-semibold leading-none">{room.number}</span>
-              <span className="text-sm font-medium">{statusText(room.status)}</span>
-            </button>
-          </li>
-        ))}
+        {rooms.map((room) => {
+          const badge = badges.get(room.id)
+          const lines = badge?.lines ?? []
+          const base = t('board.roomLabel', { number: room.number, status: statusText(room.status) })
+          return (
+            <li key={room.id}>
+              <button
+                type="button"
+                aria-label={lines.length ? `${base}. ${lines.join('. ')}` : base}
+                onClick={(e) => {
+                  if (room.status === 'occupied' && badge?.stayId) {
+                    navigate(`../stay/${badge.stayId}`, { relative: 'path' })
+                    return
+                  }
+                  openerRef.current = e.currentTarget
+                  setOpenId(room.id)
+                }}
+                data-status={room.status}
+                className={`flex min-h-[88px] w-full flex-col items-start justify-between rounded-xl border-2 p-3 text-left ${TILE[room.status] ?? TILE.vacant_clean}`}
+              >
+                <span className="text-2xl font-semibold leading-none">{room.number}</span>
+                <span className="text-sm font-medium">{statusText(room.status)}</span>
+                {lines.map((line) => (
+                  <span key={line} className="mt-1 text-xs font-semibold">
+                    {line}
+                  </span>
+                ))}
+              </button>
+            </li>
+          )
+        })}
       </ul>
 
       {open && (

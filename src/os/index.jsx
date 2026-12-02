@@ -5,6 +5,10 @@ import { SetupRooms } from './ui/SetupRooms'
 import { TodayLists } from './ui/stay/TodayLists'
 import { ReservationForm } from './ui/stay/ReservationForm'
 import { StayPage } from './ui/stay/StayPage'
+import { UnverifiedQueue } from './ui/UnverifiedQueue'
+import { Search } from './ui/Search'
+import { ConflictInbox } from './ui/ConflictInbox'
+import { SettingsPage } from './ui/SettingsPage'
 
 // Offline cold start: the service worker is registered the first time the OS opens.
 if (import.meta.env.PROD) import('./pwa.js').catch(() => {})
@@ -23,6 +27,10 @@ export default function OsApp() {
         <Route path="today" element={<TodayLists />} />
         <Route path="reserve" element={<ReservationForm />} />
         <Route path="stay/:bookingId" element={<StayPage />} />
+        <Route path="payments" element={<UnverifiedQueue />} />
+        <Route path="search" element={<Search />} />
+        <Route path="conflicts" element={<ConflictInbox />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="setup" element={<SetupRooms />} />
         <Route path="*" element={<Navigate to="board" replace />} />
       </Route>

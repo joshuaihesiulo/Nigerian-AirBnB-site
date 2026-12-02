@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
-const h = vi.hoisted(() => ({ session: null, start: vi.fn(), reset: vi.fn() }))
+const h = vi.hoisted(() => ({ session: null, start: vi.fn(), reset: vi.fn(), counts: { unverified: 0, conflicts: 0 } }))
 
 vi.mock('../firebase/client', () => ({ db: { name: 'db' } }))
 vi.mock('../state/useSyncStatus', async (importOriginal) => {
@@ -18,6 +18,7 @@ vi.mock('../state/SessionContext', () => ({
   SessionProvider: ({ children }) => <>{children}</>,
   useSession: () => h.session,
 }))
+vi.mock('../state/useNavCounts', () => ({ useNavCounts: () => h.counts }))
 vi.mock('./SignIn', () => ({ SignIn: () => <p>SIGN_IN</p> }))
 vi.mock('./PinSwitcher', () => ({ PinSwitcher: () => <p>PIN_SWITCHER</p> }))
 vi.mock('./RevokedScreen', () => ({ RevokedScreen: () => <p>REVOKED</p> }))
@@ -47,6 +48,7 @@ beforeEach(() => {
   h.session = null
   h.start.mockClear()
   h.reset.mockClear()
+  h.counts = { unverified: 0, conflicts: 0 }
 })
 
 describe('OsShell session gate', () => {
@@ -152,5 +154,31 @@ describe('OsShell printing', () => {
     const header = screen.getByRole('navigation').closest('header')
     expect(header).toHaveClass('print:hidden')
     expect(screen.getByText('BOARD_CHILD').closest('header')).toBeNull()
+  })
+})
+
+describe('OsShell nav counts and links', () => {
+  it('links Payments and Search for every role, with the unverified count in the Payments name', () => {
+    h.session = ready('reception')
+    h.counts = { unverified: 3, conflicts: 0 }
+    renderShell()
+    expect(screen.getByRole('link', { name: 'Payments (3)' })).toHaveAttribute('href', '/host/os/payments')
+    expect(screen.getByRole('link', { name: 'Payments (3)' })).toHaveTextContent('3')
+    expect(screen.getByRole('link', { name: 'Search' })).toHaveAttribute('href', '/host/os/search')
+  })
+
+  it('shows Payments without a number when none are unverified', () => {
+    h.session = ready('reception')
+    renderShell()
+    expect(screen.getByRole('link', { name: 'Payments' })).toBeInTheDocument()
+  })
+
+  it('shows Conflicts only when there is at least one, with the count', () => {
+    h.session = ready('reception')
+    renderShell()
+    expect(screen.queryByRole('link', { name: /Conflicts/ })).toBeNull()
+    h.counts = { unverified: 0, conflicts: 2 }
+    renderShell()
+    expect(screen.getByRole('link', { name: 'Conflicts (2)' })).toHaveAttribute('href', '/host/os/conflicts')
   })
 })

@@ -9,6 +9,10 @@ vi.mock('./state/SessionContext', () => ({
 vi.mock('./ui/RoomBoard', () => ({ RoomBoard: () => <p>BOARD</p> }))
 vi.mock('./ui/SetupRooms', () => ({ SetupRooms: () => <p>SETUP</p> }))
 vi.mock('./ui/stay/StayPage', () => ({ StayPage: () => <p>STAY_PAGE</p> }))
+vi.mock('./state/useNavCounts', () => ({ useNavCounts: () => ({ unverified: 0, conflicts: 0 }) }))
+vi.mock('./ui/UnverifiedQueue', () => ({ UnverifiedQueue: () => <p>PAYMENTS_PAGE</p> }))
+vi.mock('./ui/Search', () => ({ Search: () => <p>SEARCH_PAGE</p> }))
+vi.mock('./ui/ConflictInbox', () => ({ ConflictInbox: () => <p>CONFLICTS_PAGE</p> }))
 vi.mock('./ui/SignIn', () => ({ SignIn: () => null }))
 vi.mock('./ui/PinSwitcher', () => ({ PinSwitcher: () => null }))
 vi.mock('./ui/RevokedScreen', () => ({ RevokedScreen: () => null }))
@@ -38,5 +42,14 @@ describe('OS routes', () => {
   it('serves the stay page for a booking', () => {
     at('/host/os/stay/b1')
     expect(screen.getByText('STAY_PAGE')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['payments', 'PAYMENTS_PAGE'],
+    ['search', 'SEARCH_PAGE'],
+    ['conflicts', 'CONFLICTS_PAGE'],
+  ])('serves %s', (path, text) => {
+    at(`/host/os/${path}`)
+    expect(screen.getByText(text)).toBeInTheDocument()
   })
 })
