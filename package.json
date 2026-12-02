@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:rules": "firebase emulators:exec --only auth,firestore --project demo-solace \"vitest run tests/rules\"",
-    "emu": "firebase emulators:start --only auth,firestore --project demo-solace"
+    "demo": "node scripts/demo.mjs",
+    "emu":"firebase emulators:start --only auth,firestore --project demo-solace"
   },
   "dependencies": {
     "firebase": "^13.4.0",

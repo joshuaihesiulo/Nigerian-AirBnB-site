@@ -22,7 +22,8 @@ try {
   user = await auth.getUserByEmail(args.email)
 } catch (e) {
   if (e.code !== 'auth/user-not-found') throw e
-  tempPassword = randomBytes(9).toString('base64url')
+  // --password lets the one-command demo use a known password. It is only for new users.
+  tempPassword = typeof args.password === 'string' ? args.password : randomBytes(9).toString('base64url')
   user = await auth.createUser({ email: args.email, password: tempPassword })
 }
 

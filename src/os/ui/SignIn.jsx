@@ -7,8 +7,10 @@ const field =
 
 export function SignIn() {
   const { signIn } = useSession()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  // `npm run demo` passes a demo device login; it is only ever read against the emulators.
+  const demo = import.meta.env.VITE_USE_EMULATOR === 'true'
+  const [email, setEmail] = useState(demo ? import.meta.env.VITE_DEMO_EMAIL ?? '' : '')
+  const [password, setPassword] = useState(demo ? import.meta.env.VITE_DEMO_PASSWORD ?? '' : '')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
