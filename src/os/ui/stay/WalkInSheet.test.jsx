@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS } from '../../domain/settings'
 
 const h = vi.hoisted(() => ({
   walkIn: vi.fn(),
+  timing: vi.fn(() => Promise.resolve()),
   readDoc: vi.fn(async () => null),
   types: { types: [{ id: 'standard', name: 'Standard', rateKobo: 1500000, capacity: 2 }], loading: false },
   bookings: { bookings: [], loading: false, error: null },
@@ -20,6 +21,7 @@ vi.mock('../../state/useRoomTypes', () => ({ useRoomTypes: () => h.types }))
 vi.mock('../../state/useBookings', () => ({ useBookings: () => h.bookings }))
 vi.mock('../../state/useHotel', () => ({ useHotel: () => h.hotel }))
 vi.mock('../../state/actionBase', () => ({ readDoc: (...a) => h.readDoc(...a) }))
+vi.mock('../../state/metricsActions', () => ({ recordCheckInTiming: (...a) => h.timing(...a) }))
 vi.mock('../../state/stayActions', () => ({ walkIn: (...a) => h.walkIn(...a) }))
 
 import { WalkInSheet } from './WalkInSheet'
@@ -45,6 +47,7 @@ function fillValid() {
 
 beforeEach(() => {
   h.walkIn.mockReset()
+  h.timing.mockClear()
   h.walkIn.mockImplementation(async () => ({ id: 'b1', committed: new Promise(() => {}) }))
   h.readDoc.mockReset()
   h.readDoc.mockImplementation(async () => null)
@@ -213,6 +216,28 @@ describe('WalkInSheet', () => {
     fillValid()
     fireEvent.click(checkInButton())
     await waitFor(() => expect(onCheckedIn).toHaveBeenCalledWith({ id: 'b1', committed }))
+  })
+
+  it('records the check-in time once when the batch is queued', async () => {
+    const { onCheckedIn } = renderSheet()
+    fillValid()
+    fireEvent.click(checkInButton())
+    await waitFor(() => expect(onCheckedIn).toHaveBeenCalledTimes(1))
+    expect(h.timing).toHaveBeenCalledTimes(1)
+    const [hotelId, deviceId, ms] = h.timing.mock.calls[0]
+    expect([hotelId, deviceId]).toEqual(['h1', 'dev1'])
+    expect(Number.isFinite(ms) && ms >= 0).toBe(true)
+  })
+
+  it('records nothing when walkIn fails validation', async () => {
+    h.walkIn.mockImplementationOnce(async () => {
+      throw Object.assign(new Error('roomNotFree'), { code: 'roomNotFree' })
+    })
+    renderSheet()
+    fillValid()
+    fireEvent.click(checkInButton())
+    await screen.findByRole('alert')
+    expect(h.timing).not.toHaveBeenCalled()
   })
 
   it('shows a rule error from walkIn, keeps the sheet open and allows a retry', async () => {

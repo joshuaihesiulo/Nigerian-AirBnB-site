@@ -15,6 +15,8 @@ vi.mock('./ui/Search', () => ({ Search: () => <p>SEARCH_PAGE</p> }))
 vi.mock('./ui/ConflictInbox', () => ({ ConflictInbox: () => <p>CONFLICTS_PAGE</p> }))
 vi.mock('./ui/HotelNow', () => ({ HotelNow: () => <p>NOW_PAGE</p> }))
 vi.mock('./ui/MorePage', () => ({ MorePage: () => <p>MORE_PAGE</p> }))
+vi.mock('./state/metricsActions', () => ({ useOfflineMetrics: () => {} }))
+vi.mock('./ui/PilotPage', () => ({ PilotPage: () => <p>PILOT_PAGE</p> }))
 vi.mock('./state/useHeartbeat', () => ({ useHeartbeat: () => {} }))
 vi.mock('./ui/SignIn', () => ({ SignIn: () => null }))
 vi.mock('./ui/PinSwitcher', () => ({ PinSwitcher: () => null }))
@@ -61,6 +63,7 @@ describe('OS routes', () => {
     ['payments', 'PAYMENTS_PAGE'],
     ['search', 'SEARCH_PAGE'],
     ['conflicts', 'CONFLICTS_PAGE'],
+    ['pilot', 'PILOT_PAGE'],
   ])('serves %s', (path, text) => {
     at(`/host/os/${path}`)
     expect(screen.getByText(text)).toBeInTheDocument()

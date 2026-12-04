@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
-const h = vi.hoisted(() => ({ beat: vi.fn(), session: null, start: vi.fn(), reset: vi.fn(), counts: { unverified: 0, conflicts: 0 } }))
+const h = vi.hoisted(() => ({ beat: vi.fn(), offline: vi.fn(), session: null, start: vi.fn(), reset: vi.fn(), counts: { unverified: 0, conflicts: 0 } }))
 
-vi.mock('../firebase/client', () => ({ db: { name: 'db' } }))
+vi.mock('../firebase/client', () => ({ db: { name: 'db' }, auth: { currentUser: { uid: 'dev1' } } }))
+vi.mock('../state/metricsActions', () => ({ useOfflineMetrics: (...a) => h.offline(...a) }))
 vi.mock('../state/useSyncStatus', async (importOriginal) => {
   const real = await importOriginal()
   return {
@@ -59,6 +60,7 @@ describe('OsShell nav and heartbeat', () => {
     expect(screen.getByRole('link', { name: 'Hotel Now' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'More' })).toBeInTheDocument()
     expect(h.beat).toHaveBeenCalledWith('h1', true)
+    expect(h.offline).toHaveBeenCalledWith('h1', 'dev1', true)
   })
 
   it('reception sees More but not Hotel Now, and no heartbeat before sign-in', () => {

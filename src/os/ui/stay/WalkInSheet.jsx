@@ -3,6 +3,7 @@ import { useRoomTypes } from '../../state/useRoomTypes'
 import { useStayCtx } from '../../state/useStayCtx'
 import { walkIn } from '../../state/stayActions'
 import { readDoc } from '../../state/actionBase'
+import { recordCheckInTiming } from '../../state/metricsActions'
 import { guestDoc } from '../../firebase/refs'
 import { addDays, lagosToday } from '../../domain/dates'
 import { guestIdFromPhone, missingFields } from '../../domain/guest'
@@ -43,6 +44,7 @@ export function WalkInSheet({ room, onClose, onCheckedIn, returnFocus }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const sending = useRef(false)
+  const openedAt = useRef(Date.now())
 
   const guestId = guestIdFromPhone(phone)
 
@@ -114,6 +116,8 @@ export function WalkInSheet({ room, onClose, onCheckedIn, returnFocus }) {
         guest: { name: name.trim(), phone: phone.trim(), fields },
         consent,
       })
+      // Fire and forget: timing never blocks or fails a check-in.
+      recordCheckInTiming(hotelId, ctx.deviceId, Date.now() - openedAt.current)
       onCheckedIn(result)
     } catch (err) {
       sending.current = false

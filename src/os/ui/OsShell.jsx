@@ -1,10 +1,11 @@
 import { useEffect } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { db } from '../firebase/client'
+import { db, auth } from '../firebase/client'
 import { SessionProvider, useSession } from '../state/SessionContext'
 import { startSyncWatch, resetSyncSession } from '../state/useSyncStatus'
 import { useNavCounts } from '../state/useNavCounts'
 import { useHeartbeat } from '../state/useHeartbeat'
+import { useOfflineMetrics } from '../state/metricsActions'
 import { isManagerRole } from '../domain/roles'
 import { SyncBar } from './SyncBar'
 import { PersistNotice } from './PersistNotice'
@@ -36,6 +37,8 @@ function Gate() {
   // Tell the hotel this device is alive (owner's Hotel Now shows how long ago).
   // Never from the practice sandbox: a practice id has no device doc to update.
   useHeartbeat(realHotelId, status === 'ready' && !practice)
+  // Counts spells offline for the pilot numbers (per device, never per person).
+  useOfflineMetrics(realHotelId, auth.currentUser?.uid, status === 'ready' && !practice)
 
   // Hooks first: the counts only listen once a staff member is signed in.
   const counts = useNavCounts(status === 'ready' && staff ? hotelId : null)

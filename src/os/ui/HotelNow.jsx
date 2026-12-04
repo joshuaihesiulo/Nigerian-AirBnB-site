@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { auth } from '../firebase/client'
 import { useSession } from '../state/SessionContext'
@@ -8,6 +8,7 @@ import { useLedger } from '../state/useLedger'
 import { useDevices } from '../state/useDevices'
 import { useSyncStatus } from '../state/useSyncStatus'
 import { useNow } from '../state/useNow'
+import { recordHotelNowOpen } from '../state/metricsActions'
 import { hotelNow } from '../domain/summary'
 import { addDays, lagosToday, lagosDayStartMs } from '../domain/dates'
 import { statusLabel, ROOM_STATUSES } from '../domain/roomStatus'
@@ -46,6 +47,12 @@ export function HotelNow() {
   const { entries } = useLedger(hotelId, { sinceMs })
   const { devices } = useDevices(hotelId)
   const sync = useSyncStatus()
+
+  // Counted once per visit, for the whole hotel (never per person).
+  const deviceId = auth.currentUser?.uid
+  useEffect(() => {
+    recordHotelNowOpen(hotelId, deviceId)
+  }, [hotelId, deviceId])
 
   const snap = useMemo(
     () => hotelNow({ rooms, bookings, entries, devices, now, today }),

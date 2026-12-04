@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const NOW = Date.parse('2026-12-02T12:00:00Z')
-const h = vi.hoisted(() => ({ rooms: [], bookings: [], entries: [], devices: [], sync: { state: 'synced' } }))
+const h = vi.hoisted(() => ({ rooms: [], bookings: [], entries: [], devices: [], sync: { state: 'synced' }, opened: vi.fn() }))
 
 vi.mock('../firebase/client', () => ({ auth: { currentUser: { uid: 'me' } } }))
 vi.mock('../state/SessionContext', () => ({ useSession: () => ({ hotelId: 'h1' }) }))
@@ -12,6 +12,7 @@ vi.mock('../state/useBookings', () => ({ useBookings: () => ({ bookings: h.booki
 vi.mock('../state/useLedger', () => ({ useLedger: () => ({ entries: h.entries, all: h.entries, loading: false }) }))
 vi.mock('../state/useDevices', () => ({ useDevices: () => ({ devices: h.devices, labels: {}, loading: false }) }))
 vi.mock('../state/useSyncStatus', () => ({ useSyncStatus: () => h.sync }))
+vi.mock('../state/metricsActions', () => ({ recordHotelNowOpen: (...a) => h.opened(...a) }))
 vi.mock('../state/useNow', () => ({ useNow: () => NOW }))
 
 import { HotelNow } from './HotelNow'
@@ -31,9 +32,16 @@ beforeEach(() => {
   h.entries = [pay('p1', 'cash', 500000), pay('p2', 'transfer', 2000000)]
   h.devices = [{ id: 'desk', label: 'Desk', lastSeenMs: NOW - 14 * 60000 }]
   h.sync = { state: 'synced' }
+  h.opened.mockClear()
 })
 
 describe('HotelNow', () => {
+  it('records one open on mount', () => {
+    view()
+    expect(h.opened).toHaveBeenCalledTimes(1)
+    expect(h.opened).toHaveBeenCalledWith('h1', 'me')
+  })
+
   it('shows occupancy and rooms by status as text', () => {
     view()
     expect(screen.getByText('4 of 8 rooms (50%)')).toBeInTheDocument()
