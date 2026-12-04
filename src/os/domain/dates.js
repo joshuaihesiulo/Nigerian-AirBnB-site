@@ -13,6 +13,15 @@ export function lagosToday(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(now)
 }
 
+// Lagos is UTC+1 all year, so a Lagos day starts at 00:00 +01:00.
+export function lagosDayStartMs(day) {
+  return Date.parse(`${day}T00:00:00+01:00`)
+}
+
+export function lagosDayEndMs(day) {
+  return lagosDayStartMs(day) + MS_DAY
+}
+
 export function addDays(date, n) {
   return fromUtc(toUtc(date) + n * MS_DAY)
 }
