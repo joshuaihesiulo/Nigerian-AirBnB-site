@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS } from '../domain/settings'
 const h = vi.hoisted(() => ({ session: null, save: vi.fn() }))
 
 vi.mock('../state/SessionContext', () => ({ useSession: () => h.session }))
+vi.mock('../firebase/client', () => ({ auth: { currentUser: { uid: 'dev1' } } }))
 vi.mock('../state/useHotel', () => ({ useHotel: () => ({ hotel: null, settings: DEFAULT_SETTINGS, loading: false }) }))
 vi.mock('../state/settingsActions', () => ({ saveSettings: (...a) => h.save(...a) }))
 
@@ -26,8 +27,9 @@ describe('SettingsPage', () => {
     fireEvent.click(required[required.length - 1])
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
     expect(h.save).toHaveBeenCalledTimes(1)
-    const [hotelId, saved] = h.save.mock.calls[0]
+    const [hotelId, saved, who] = h.save.mock.calls[0]
     expect(hotelId).toBe('h1')
+    expect(who).toEqual({ staffId: 's', deviceId: 'dev1' })
     expect(saved.registrationFields.at(-1)).toMatchObject({ label: 'Vehicle plate', required: true })
     expect(screen.getByRole('status')).toHaveTextContent('Saved on this phone')
   })

@@ -7,6 +7,7 @@ vi.mock('../firebase/refs', () => ({
   roomDoc: (hotelId, roomId) => ({ kind: 'room', path: `hotels/${hotelId}/rooms/${roomId}`, id: roomId }),
   roomHistoryCol: (hotelId, roomId) => ({ kind: 'col', path: `hotels/${hotelId}/rooms/${roomId}/history` }),
   staffCol: (hotelId) => ({ kind: 'col', path: `hotels/${hotelId}/staff` }),
+  auditCol: (hotelId) => ({ kind: 'col', path: `hotels/${hotelId}/audit` }),
 }))
 vi.mock('./useSyncStatus', () => ({
   trackWrite: (p) => {
@@ -89,6 +90,16 @@ describe('setRoomStatus', () => {
       deviceId: 'dev1',
     })
     expect(h.batches[0].commit).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds one room_status audit op in the same batch', async () => {
+    await setRoomStatus('h1', '101', 'dirty', 'rec')
+    const audits = h.batches[0].ops.filter((o) => o.path.includes('/audit/'))
+    expect(audits).toHaveLength(1)
+    expect(audits[0].data).toMatchObject({
+      action: 'room_status', entity: 'room', roomId: '101', staffId: 'rec', deviceId: 'dev1',
+      summary: { from: 'occupied', to: 'dirty' },
+    })
   })
 
   it('two concurrent calls from different staff produce two history docs', async () => {

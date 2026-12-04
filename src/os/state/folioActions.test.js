@@ -3,7 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const h = vi.hoisted(() => ({ batches: [], nextId: 0, tracked: [] }))
 
 vi.mock('../firebase/client', () => ({ db: { name: 'db' } }))
-vi.mock('../firebase/refs', () => ({ ledgerCol: (hid) => ({ path: `hotels/${hid}/ledger` }) }))
+vi.mock('../firebase/refs', () => ({
+  ledgerCol: (hid) => ({ path: `hotels/${hid}/ledger` }),
+  auditCol: (hid) => ({ path: `hotels/${hid}/audit` }),
+}))
 vi.mock('./useSyncStatus', () => ({ trackWrite: (p) => (h.tracked.push(p), p) }))
 vi.mock('firebase/firestore', () => ({
   doc: (col, id) => {
@@ -37,6 +40,30 @@ beforeEach(() => {
   h.batches = []
   h.nextId = 0
   h.tracked = []
+})
+
+const auditOps = () => h.batches.at(-1).ops.filter((o) => o.path.includes('/audit/'))
+
+describe('folio actions audit', () => {
+  it('each action adds exactly one audit op in the same batch, without free text in the summary', async () => {
+    await postCharge(ctx, 'b1', { label: 'Laundry for Ada', amountKobo: 150000 })
+    expect(auditOps()).toHaveLength(1)
+    expect(auditOps()[0].data).toMatchObject({ action: 'charge_posted', entity: 'ledger', bookingId: 'b1', staffId: 'rec', deviceId: 'dev1', summary: { amountKobo: 150000 } })
+    expect(JSON.stringify(auditOps()[0].data.summary)).not.toContain('Ada')
+    await recordPayment(ctx, 'b1', { method: 'cash', amountKobo: 5000 })
+    expect(auditOps()[0].data).toMatchObject({ action: 'payment_recorded', summary: { amountKobo: 5000, method: 'cash' } })
+    await verifyPayment(ctx, 'p1', 'b1', { result: 'rejected', evidence: 'bank_alert' })
+    expect(auditOps()[0].data).toMatchObject({ action: 'payment_rejected', summary: { evidence: 'bank_alert' } })
+    await postDiscount(ctx, 'b1', { amountKobo: 100, reason: 'regular' })
+    expect(auditOps()[0].data).toMatchObject({ action: 'discount_posted', reason: 'regular' })
+    await reverseEntry(ctx, { id: 'e1', kind: 'charge', bookingId: 'b1', amountKobo: 100 }, 'mistake', [])
+    expect(auditOps()[0].data).toMatchObject({ action: 'entry_reversed', reason: 'mistake' })
+  })
+
+  it('a validation failure writes no batch and no audit op', async () => {
+    await expect(postCharge(ctx, 'b1', { label: 'x', amountKobo: -1 })).rejects.toThrow('badAmount')
+    expect(h.batches).toHaveLength(0)
+  })
 })
 
 describe('folio actions', () => {

@@ -64,6 +64,6 @@ export async function setRoomStatus(hotelId, roomId, nextStatus, staffId, opts =
 
   const deviceId = opts.deviceId ?? auth.currentUser?.uid ?? null
   const batch = writeBatch(db)
-  addRoomStatusOps(batch, { hotelId, roomId, from, to: nextStatus, staffId, deviceId })
+  addRoomStatusOps(batch, { hotelId, roomId, from, to: nextStatus, staffId, deviceId, audit: true })
   await trackWrite(batch.commit())
 }

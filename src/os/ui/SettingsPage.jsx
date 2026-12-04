@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useSession } from '../state/SessionContext'
+import { auth } from '../firebase/client'
 import { useHotel } from '../state/useHotel'
 import { saveSettings } from '../state/settingsActions'
 import { koboToNairaText, parseNairaInput } from '../domain/money'
@@ -16,7 +17,7 @@ const LOCKED_FIELDS = ['name', 'phone']
 const OWNER_DEVICES = ['owner', 'founder']
 const newId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
 
-function SettingsForm({ hotelId, settings, canEdit }) {
+function SettingsForm({ hotelId, settings, canEdit, staffId }) {
   const [fields, setFields] = useState(settings.registrationFields)
   const [accounts, setAccounts] = useState(settings.paymentAccounts ?? [])
   const [roomReady, setRoomReady] = useState(settings.roomReadyAfterVerified !== false)
@@ -44,7 +45,7 @@ function SettingsForm({ hotelId, settings, canEdit }) {
       allowCheckInWithBalance: checkInBalance,
       checkoutWithBalance: checkoutBlock ? 'block' : 'warn',
       discountPinThresholdKobo: parsed.kobo,
-    })
+    }, { staffId, deviceId: auth.currentUser?.uid })
     setNotice(t('settings.queued'))
     committed.then(
       () => setNotice(t('settings.saved')),
@@ -204,7 +205,7 @@ function SettingsForm({ hotelId, settings, canEdit }) {
 }
 
 export function SettingsPage() {
-  const { hotelId, deviceRole } = useSession()
+  const { hotelId, deviceRole, staff } = useSession()
   const { settings, loading } = useHotel(hotelId)
   const canEdit = OWNER_DEVICES.includes(deviceRole)
 
@@ -214,7 +215,7 @@ export function SettingsPage() {
         {t('settings.title')}
       </h1>
       {!canEdit && <p className="mt-2 text-sm text-gray-800">{t('settings.readOnly')}</p>}
-      {loading ? <p className="mt-4 text-sm text-gray-700">{t('board.loading')}</p> : <SettingsForm hotelId={hotelId} settings={settings} canEdit={canEdit} />}
+      {loading ? <p className="mt-4 text-sm text-gray-700">{t('board.loading')}</p> : <SettingsForm hotelId={hotelId} settings={settings} canEdit={canEdit} staffId={staff?.id} />}
     </section>
   )
 }

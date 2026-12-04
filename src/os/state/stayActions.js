@@ -8,6 +8,8 @@ import { guestIdFromPhone, normalisePhone } from '../domain/guest'
 import { isAvailable } from '../domain/roomStatus'
 import { nextRef } from './bookingRef'
 import { addRoomStatusOps } from './roomOps'
+import { addAuditOp } from './auditOps'
+import { auditEntry } from '../domain/audit'
 import {
   StayError, readDoc, cachedBookings, cachedLedger, newDoc, stamp, needArgs, finish,
 } from './actionBase'
@@ -32,6 +34,11 @@ async function loadBooking(ctx, bookingId, bookings) {
 async function roomStatusOf(ctx, roomId) {
   const room = await readDoc(roomDoc(ctx.hotelId, roomId))
   return room ? room.status : null
+}
+
+// One audit entry per action, in the same batch. Summaries never hold names, phones or free text.
+function audit(batch, ctx, action, bookingId, extra = {}) {
+  addAuditOp(batch, ctx, auditEntry(action, { entity: 'booking', entityId: bookingId, bookingId, ...extra }))
 }
 
 function addEvent(batch, ctx, bookingId, type, data, reason = null) {
@@ -121,6 +128,7 @@ export async function walkIn(ctx, input) {
   batch.set(head, headFor(ctx, ref, guestId, input.guest, input, arrival, 'in_house', 'walk_in'))
   addEvent(batch, ctx, head.id, 'created', { source: 'walk_in' })
   addEvent(batch, ctx, head.id, 'checked_in', { arrival })
+  audit(batch, ctx, 'booking_created', head.id, { roomId: input.roomId, summary: { source: 'walk_in' } })
   addCharges(batch, ctx, head.id, eachNight(arrival, input.departure), input.rateKobo)
   addRoomStatusOps(batch, {
     hotelId: ctx.hotelId, roomId: input.roomId, from: status ?? 'vacant_clean', to: 'occupied',
@@ -147,6 +155,7 @@ export async function createReservation(ctx, input) {
   const head = newDoc(bookingsCol(ctx.hotelId))
   batch.set(head, headFor(ctx, ref, guestId, input.guest, input, input.arrival, 'reserved', input.source))
   addEvent(batch, ctx, head.id, 'created', { source: input.source })
+  audit(batch, ctx, 'booking_created', head.id, { roomId: input.roomId, summary: { source: input.source } })
   return finish(batch, head.id)
 }
 
@@ -164,6 +173,7 @@ export async function checkIn(ctx, bookingId, { consent } = {}) {
   const batch = writeBatch(db)
   batch.update(bookingDoc(ctx.hotelId, bookingId), { status: 'in_house', updatedAt: serverTimestamp(), updatedBy: ctx.staffId })
   addEvent(batch, ctx, bookingId, 'checked_in', { arrival: today })
+  audit(batch, ctx, 'checked_in', bookingId, { roomId: b.roomId })
   addCharges(batch, ctx, bookingId, eachNight(b.arrival, b.departure), b.rateKobo)
   addRoomStatusOps(batch, {
     hotelId: ctx.hotelId, roomId: b.roomId, from: status ?? 'vacant_clean', to: 'occupied',
@@ -183,6 +193,7 @@ export async function extendStay(ctx, bookingId, newDeparture) {
   const batch = writeBatch(db)
   batch.update(bookingDoc(ctx.hotelId, bookingId), { departure: newDeparture, updatedAt: serverTimestamp(), updatedBy: ctx.staffId })
   addEvent(batch, ctx, bookingId, 'extended', { from: b.departure, to: newDeparture })
+  audit(batch, ctx, 'stay_extended', bookingId, { summary: { departure: newDeparture } })
   if (b.status === 'in_house') addCharges(batch, ctx, bookingId, eachNight(b.departure, newDeparture), b.rateKobo)
   return finish(batch, bookingId)
 }
@@ -202,6 +213,7 @@ export async function moveRoom(ctx, bookingId, toRoomId, reason) {
   const batch = writeBatch(db)
   batch.update(bookingDoc(ctx.hotelId, bookingId), { roomId: toRoomId, updatedAt: serverTimestamp(), updatedBy: ctx.staffId })
   addEvent(batch, ctx, bookingId, 'moved', { from: b.roomId, to: toRoomId }, reason.trim())
+  audit(batch, ctx, 'room_moved', bookingId, { roomId: toRoomId, reason: reason.trim() })
   if (inHouse) {
     const common = { hotelId: ctx.hotelId, staffId: ctx.staffId, deviceId: ctx.deviceId }
     addRoomStatusOps(batch, { ...common, roomId: b.roomId, from: 'occupied', to: 'dirty' })
@@ -229,6 +241,7 @@ export async function checkOut(ctx, bookingId, { override, entries } = {}) {
   const batch = writeBatch(db)
   batch.update(bookingDoc(ctx.hotelId, bookingId), { status: 'checked_out', updatedAt: serverTimestamp(), updatedBy: ctx.staffId })
   addEvent(batch, ctx, bookingId, 'checked_out', { balanceKobo, overriddenBy: override?.managerId ?? null })
+  audit(batch, ctx, 'checked_out', bookingId, { roomId: b.roomId })
   addRoomStatusOps(batch, {
     hotelId: ctx.hotelId, roomId: b.roomId, from: 'occupied', to: 'dirty',
     staffId: ctx.staffId, deviceId: ctx.deviceId,
@@ -245,6 +258,7 @@ async function closeReserved(ctx, bookingId, reason, to) {
   const batch = writeBatch(db)
   batch.update(bookingDoc(ctx.hotelId, bookingId), { status: to, updatedAt: serverTimestamp(), updatedBy: ctx.staffId })
   addEvent(batch, ctx, bookingId, to, {}, reason.trim())
+  audit(batch, ctx, to === 'cancelled' ? 'cancelled' : 'no_show', bookingId, { reason: reason.trim() })
   return finish(batch, bookingId)
 }
 

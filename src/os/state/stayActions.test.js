@@ -14,6 +14,7 @@ vi.mock('../firebase/refs', () => {
     roomHistoryCol: (hid, id) => ({ path: `hotels/${hid}/rooms/${id}/history` }),
     roomTypesCol: (hid) => ({ path: `hotels/${hid}/roomTypes` }),
     ledgerCol: (hid) => ({ path: `hotels/${hid}/ledger` }),
+    auditCol: (hid) => ({ path: `hotels/${hid}/audit` }),
   }
 })
 vi.mock('./useSyncStatus', () => ({ trackWrite: (p) => (h.tracked.push(p), p) }))
@@ -75,6 +76,23 @@ afterEach(() => vi.useRealTimers())
 
 const walk = (over = {}) =>
   walkIn(ctx, { guest, consent: true, roomId: '101', roomTypeId: 'std', departure: '2026-12-03', rateKobo: 2500000, ...over })
+
+describe('audit entries', () => {
+  const auditOf = () => opsAt(h.batches.at(-1), /[/]audit[/]/)
+  it('walk-in and reservation each add one booking_created audit op without names or phones', async () => {
+    await walk()
+    expect(auditOf()).toHaveLength(1)
+    expect(auditOf()[0].data).toMatchObject({ action: 'booking_created', entity: 'booking', staffId: 'rec', deviceId: 'dev1', roomId: '101' })
+    expect(JSON.stringify(auditOf()[0].data)).not.toMatch(/Ada|0803|234803/)
+    await createReservation(ctx, { guest, source: 'phone', roomId: '101', roomTypeId: 'std', arrival: '2026-12-10', departure: '2026-12-12', rateKobo: 2500000 })
+    expect(auditOf()).toHaveLength(1)
+    expect(auditOf()[0].data.summary).toEqual({ source: 'phone' })
+  })
+  it('a failed validation writes no batch at all', async () => {
+    await expect(walk({ departure: '2026-12-01' })).rejects.toThrow('badDates')
+    expect(h.batches).toHaveLength(0)
+  })
+})
 
 describe('walkIn', () => {
   it('writes guest, head, two events, two night charges and the room in one batch', async () => {
