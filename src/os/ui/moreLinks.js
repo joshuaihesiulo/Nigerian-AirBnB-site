@@ -4,6 +4,9 @@
  */
 export const MORE_LINKS = [
   { to: 'shift', labelKey: 'nav.shift' },
+  { to: 'audit', labelKey: 'nav.audit' },
+  { to: 'export', labelKey: 'nav.export', roles: ['manager', 'owner', 'founder'] },
+  { to: 'register', labelKey: 'nav.register', roles: ['manager', 'owner', 'founder'] },
   { to: 'setup', labelKey: 'nav.setup', roles: ['manager', 'owner', 'founder'] },
   { to: 'settings', labelKey: 'nav.settings', roles: ['manager', 'owner', 'founder'] },
 ]

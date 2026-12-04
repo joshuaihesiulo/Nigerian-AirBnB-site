@@ -12,6 +12,9 @@ import { SettingsPage } from './ui/SettingsPage'
 import { HotelNow } from './ui/HotelNow'
 import { MorePage } from './ui/MorePage'
 import { ShiftPage } from './ui/ShiftPage'
+import { AuditPage } from './ui/AuditPage'
+import { ExportPage } from './ui/ExportPage'
+import { GuestRegister } from './ui/GuestRegister'
 
 // Offline cold start: the service worker is registered the first time the OS opens.
 if (import.meta.env.PROD) import('./pwa.js').catch(() => {})
@@ -30,6 +33,9 @@ export default function OsApp() {
         <Route path="now" element={<HotelNow />} />
         <Route path="more" element={<MorePage />} />
         <Route path="shift" element={<ShiftPage />} />
+        <Route path="audit" element={<AuditPage />} />
+        <Route path="export" element={<ExportPage />} />
+        <Route path="register" element={<GuestRegister />} />
         <Route path="today" element={<TodayLists />} />
         <Route path="reserve" element={<ReservationForm />} />
         <Route path="stay/:bookingId" element={<StayPage />} />

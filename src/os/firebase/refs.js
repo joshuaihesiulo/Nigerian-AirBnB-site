@@ -21,3 +21,4 @@ export const metricsCol = (hotelId) => collection(db, 'hotels', hotelId, 'metric
 export const metricsDoc = (hotelId, id) => doc(db, 'hotels', hotelId, 'metrics', id)
 export const checklistCol = (hotelId) => collection(db, 'hotels', hotelId, 'checklist')
 export const paperChecksCol = (hotelId) => collection(db, 'hotels', hotelId, 'paperChecks')
+export const guestsCol = (hotelId) => collection(db, 'hotels', hotelId, 'guests')
