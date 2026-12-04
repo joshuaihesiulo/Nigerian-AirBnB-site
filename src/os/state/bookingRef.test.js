@@ -22,6 +22,15 @@ beforeEach(() => {
   h.cachedRefs = []
 })
 
+describe('practice refs', () => {
+  it('uses TR and its own counter without reading the device doc', async () => {
+    expect(await nextRef('h1__practice1')).toBe('TR-0001')
+    expect(await nextRef('h1__practice1')).toBe('TR-0002')
+    expect(localStorage.getItem('os.refCounter.h1__practice1')).toBe('3')
+    expect(localStorage.getItem('os.refCounter.h1')).toBeNull()
+  })
+})
+
 describe('nextRef', () => {
   it('returns FD-0001 then FD-0002', async () => {
     expect(await nextRef('h1')).toBe('FD-0001')

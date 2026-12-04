@@ -2,6 +2,7 @@ import { getDoc, getDocFromCache, getDocs, getDocsFromCache } from 'firebase/fir
 import { auth } from '../firebase/client'
 import { bookingsCol, devicesDoc } from '../firebase/refs'
 import { nextBookingRef, reconcileCounter } from '../domain/bookingRef'
+import { isPracticeId } from '../domain/practice'
 
 const DEVICE_KEY = 'os.device'
 const FALLBACK_PREFIX = 'XX'
@@ -14,6 +15,8 @@ function lsSet(key, value) {
 }
 
 async function devicePrefix(hotelId) {
+  // Practice refs are plainly different (TR-0001) and never touch the device doc.
+  if (isPracticeId(hotelId)) return 'TR'
   const uid = auth.currentUser?.uid
   if (uid) {
     const ref = devicesDoc(hotelId, uid)

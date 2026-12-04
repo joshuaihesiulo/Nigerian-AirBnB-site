@@ -73,6 +73,15 @@ describe('OsShell nav and heartbeat', () => {
   })
 })
 
+describe('OsShell practice mode', () => {
+  it('shows the banner and stops the heartbeat while practising', () => {
+    h.session = { ...ready('owner'), practice: true, realHotelId: 'h1', hotelId: 'h1__practice1', endPractice: vi.fn() }
+    renderShell()
+    expect(screen.getByText('Practice mode')).toBeInTheDocument()
+    expect(h.beat).toHaveBeenLastCalledWith('h1', false)
+  })
+})
+
 describe('OsShell session gate', () => {
   it('shows loading text while the session loads', () => {
     h.session = { status: 'loading' }

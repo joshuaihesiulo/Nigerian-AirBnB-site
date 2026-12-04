@@ -8,6 +8,7 @@ import { useHeartbeat } from '../state/useHeartbeat'
 import { isManagerRole } from '../domain/roles'
 import { SyncBar } from './SyncBar'
 import { PersistNotice } from './PersistNotice'
+import { PracticeBanner } from './PracticeBanner'
 import { SignIn } from './SignIn'
 import { PinSwitcher } from './PinSwitcher'
 import { RevokedScreen } from './RevokedScreen'
@@ -21,7 +22,7 @@ const navLink = ({ isActive }) =>
 
 function Gate() {
   const session = useSession()
-  const { status, staff, hotelId } = session
+  const { status, staff, hotelId, realHotelId = hotelId, practice = false } = session
 
   // One sync session per enrolled device and hotel. Locking and unlocking keep it;
   // sign-out, revoke or a hotel change clear the listeners and the last sync time.
@@ -33,7 +34,8 @@ function Gate() {
   }, [deviceReady, hotelId])
 
   // Tell the hotel this device is alive (owner's Hotel Now shows how long ago).
-  useHeartbeat(hotelId, status === 'ready')
+  // Never from the practice sandbox: a practice id has no device doc to update.
+  useHeartbeat(realHotelId, status === 'ready' && !practice)
 
   // Hooks first: the counts only listen once a staff member is signed in.
   const counts = useNavCounts(status === 'ready' && staff ? hotelId : null)
@@ -50,6 +52,7 @@ function Gate() {
       <header className="sticky top-0 z-30 border-b border-gray-200 bg-white print:hidden">
         <SyncBar />
         <PersistNotice />
+        <PracticeBanner />
         <nav aria-label={t('nav.label')} className="flex flex-wrap items-center gap-1 px-2 pb-2">
           <NavLink to="board" className={navLink}>
             {t('nav.board')}

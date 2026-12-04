@@ -11,9 +11,29 @@ import {
 } from 'firebase/firestore'
 import { auth, db } from '../firebase/client'
 import { checkStaffPin, readJson, writeJson } from './pinCheck'
+import { practiceIdFor } from '../domain/practice'
+import { seedPractice } from './practiceSeed'
 
 export const IDLE_MS = 300000
 const DEVICE_KEY = 'os.device'
+const PRACTICE_GEN_KEY = 'os.practice.gen'
+
+function readGen() {
+  try {
+    const n = Number.parseInt(localStorage.getItem(PRACTICE_GEN_KEY) || '1', 10)
+    return Number.isFinite(n) && n > 0 ? n : 1
+  } catch {
+    return 1
+  }
+}
+
+function writeGen(n) {
+  try {
+    localStorage.setItem(PRACTICE_GEN_KEY, String(n))
+  } catch {
+    // blocked storage: the generation then only lasts for this page load
+  }
+}
 
 const SessionContext = createContext(null)
 
@@ -47,11 +67,14 @@ export function SessionProvider({ children }) {
     deviceRole: null,
     staff: null,
   })
+  // Practice mode lives in memory only: lock, sign-out and reload all clear it.
+  const [practiceGen, setPracticeGen] = useState(null)
   const statusRef = useRef('loading')
   statusRef.current = state.status
 
   useEffect(() => {
     return onAuthStateChanged(auth, async (user) => {
+      setPracticeGen(null)
       if (!user) {
         setState({ status: 'signedOut', hotelId: null, deviceRole: null, staff: null })
         return
@@ -78,6 +101,7 @@ export function SessionProvider({ children }) {
   }, [])
 
   const lock = useCallback(() => {
+    setPracticeGen(null)
     setState((s) => (s.status === 'ready' ? { ...s, status: 'locked', staff: null } : s))
   }, [])
 
@@ -125,9 +149,38 @@ export function SessionProvider({ children }) {
     [state.hotelId],
   )
 
+  const realHotelId = state.hotelId
+  const startPractice = useCallback(async () => {
+    if (!realHotelId) return
+    const gen = readGen()
+    await seedPractice(realHotelId, practiceIdFor(realHotelId, gen))
+    setPracticeGen(gen)
+  }, [realHotelId])
+  const endPractice = useCallback(() => setPracticeGen(null), [])
+  const resetPractice = useCallback(async () => {
+    if (!realHotelId) return
+    const gen = readGen() + 1
+    writeGen(gen)
+    await seedPractice(realHotelId, practiceIdFor(realHotelId, gen))
+    setPracticeGen(gen)
+  }, [realHotelId])
+
+  // While practising, hotelId is the sandbox id, so every hook and action uses it.
   const value = useMemo(
-    () => ({ ...state, signIn, switchStaff, lock, signOut }),
-    [state, signIn, switchStaff, lock, signOut],
+    () => ({
+      ...state,
+      hotelId: practiceGen && realHotelId ? practiceIdFor(realHotelId, practiceGen) : state.hotelId,
+      realHotelId,
+      practice: practiceGen !== null && !!realHotelId,
+      startPractice,
+      endPractice,
+      resetPractice,
+      signIn,
+      switchStaff,
+      lock,
+      signOut,
+    }),
+    [state, practiceGen, realHotelId, startPractice, endPractice, resetPractice, signIn, switchStaff, lock, signOut],
   )
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
 }

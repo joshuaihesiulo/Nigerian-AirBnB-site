@@ -6,11 +6,13 @@ const h = vi.hoisted(() => ({
   authCb: null,
   deviceDocs: [],
   staffDocs: {},
+  seed: vi.fn(async () => {}),
   terminate: vi.fn(async () => {}),
   clear: vi.fn(async () => {}),
 }))
 
 vi.mock('../firebase/client', () => ({ auth: { name: 'auth' }, db: { name: 'db' } }))
+vi.mock('./practiceSeed', () => ({ seedPractice: (...a) => h.seed(...a) }))
 vi.mock('../firebase/refs', () => ({ staffCol: (hotelId) => ({ kind: 'staffCol', hotelId }) }))
 vi.mock('firebase/auth', () => ({
   onAuthStateChanged: (_a, cb) => {
@@ -66,12 +68,62 @@ beforeEach(async () => {
   localStorage.clear()
   h.terminate.mockClear()
   h.clear.mockClear()
+  h.seed.mockClear()
   const salt = 'abcd'
   h.staffDocs = {
     s1: { name: 'Ada', role: 'reception', salt, pinHash: await hashPin('3333', salt) },
   }
 })
 afterEach(() => vi.useRealTimers())
+
+describe('practice mode', () => {
+  const ready = async () => {
+    await setup([device('h1')])
+    await act(async () => {
+      await session.switchStaff('s1', '3333')
+    })
+  }
+
+  it('startPractice switches hotelId to the sandbox and keeps the real id', async () => {
+    await ready()
+    expect(session.practice).toBe(false)
+    await act(async () => {
+      await session.startPractice()
+    })
+    expect(h.seed).toHaveBeenCalledWith('h1', 'h1__practice1')
+    expect(session.hotelId).toBe('h1__practice1')
+    expect(session.realHotelId).toBe('h1')
+    expect(session.practice).toBe(true)
+  })
+
+  it('endPractice and lock both return to the real hotel', async () => {
+    await ready()
+    await act(async () => {
+      await session.startPractice()
+    })
+    act(() => session.endPractice())
+    expect(session.hotelId).toBe('h1')
+    await act(async () => {
+      await session.startPractice()
+    })
+    act(() => session.lock())
+    expect(session.hotelId).toBe('h1')
+    expect(session.practice).toBe(false)
+  })
+
+  it('resetPractice moves to the next generation and reseeds', async () => {
+    await ready()
+    await act(async () => {
+      await session.startPractice()
+    })
+    await act(async () => {
+      await session.resetPractice()
+    })
+    expect(session.hotelId).toBe('h1__practice2')
+    expect(h.seed).toHaveBeenLastCalledWith('h1', 'h1__practice2')
+    expect(localStorage.getItem('os.practice.gen')).toBe('2')
+  })
+})
 
 describe('SessionProvider', () => {
   it('is signedOut when there is no auth user', async () => {
