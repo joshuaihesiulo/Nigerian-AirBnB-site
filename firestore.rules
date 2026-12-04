@@ -2,18 +2,29 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // The caller must have an enrolled device doc under this hotel.
+    // Practice hotels are "<hotelId>__practiceN": the real hotel's device doc gates them.
+    function baseId(hotelId) {
+      return hotelId.replace('__practice[0-9]*$', '');
+    }
+
+    function isPractice(hotelId) {
+      return hotelId.matches('.+__practice[0-9]*');
+    }
+
+    // The caller must have an enrolled device doc under this hotel (or its real hotel).
     function deviceOk(hotelId) {
       return request.auth != null
-        && exists(/databases/$(database)/documents/hotels/$(hotelId)/devices/$(request.auth.uid));
+        && exists(/databases/$(database)/documents/hotels/$(baseId(hotelId))/devices/$(request.auth.uid));
     }
 
     function deviceRole(hotelId) {
-      return get(/databases/$(database)/documents/hotels/$(hotelId)/devices/$(request.auth.uid)).data.role;
+      return get(/databases/$(database)/documents/hotels/$(baseId(hotelId))/devices/$(request.auth.uid)).data.role;
     }
 
+    // Inside a practice hotel every enrolled device is an admin; the real hotel is untouched.
     function isAdmin(hotelId) {
-      return deviceOk(hotelId) && (deviceRole(hotelId) == 'owner' || deviceRole(hotelId) == 'founder');
+      return deviceOk(hotelId)
+        && (isPractice(hotelId) || deviceRole(hotelId) == 'owner' || deviceRole(hotelId) == 'founder');
     }
 
     // The six room statuses (src/os/domain/roomStatus.js ROOM_STATUSES).
@@ -79,6 +90,52 @@ service cloud.firestore {
       match /devices/{uid} {
         allow read: if deviceOk(hotelId);
         allow write: if isAdmin(hotelId);
+        // A device may only report that it is alive.
+        allow update: if request.auth.uid == uid && deviceOk(hotelId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt']);
+      }
+
+      // Audit entries are append-only, stamped by the server.
+      match /audit/{auditId} {
+        allow read: if deviceOk(hotelId);
+        allow create: if deviceOk(hotelId)
+          && request.resource.data.keys().hasOnly(['action', 'entity', 'entityId', 'bookingId', 'roomId',
+               'reason', 'summary', 'staffId', 'deviceId', 'at', 'clientAt'])
+          && request.resource.data.action is string
+          && request.resource.data.entity in ['booking', 'room', 'ledger', 'settings', 'shift', 'checklist']
+          && request.resource.data.deviceId == request.auth.uid
+          && request.resource.data.at == request.time;
+        allow update, delete: if false;
+      }
+
+      // A till shift opens once and closes once.
+      match /shifts/{shiftId} {
+        allow read: if deviceOk(hotelId);
+        allow create: if deviceOk(hotelId)
+          && request.resource.data.status == 'open'
+          && request.resource.data.keys().hasOnly(['status', 'openedBy', 'openedAt', 'openingCashKobo', 'deviceId'])
+          && request.resource.data.openingCashKobo is int
+          && request.resource.data.openingCashKobo >= 0
+          && request.resource.data.deviceId == request.auth.uid;
+        allow update: if deviceOk(hotelId)
+          && resource.data.status == 'open'
+          && request.resource.data.status == 'closed'
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'closedAt', 'countedCashKobo', 'expectedCashKobo', 'totals',
+                         'unverifiedCount', 'signedOffBy'])
+          && request.resource.data.countedCashKobo is int
+          && request.resource.data.countedCashKobo >= 0;
+        allow delete: if false;
+      }
+
+      // Pilot counters per device per day: never a staff id.
+      match /metrics/{metricId} {
+        allow read: if deviceOk(hotelId);
+        allow create, update: if deviceOk(hotelId)
+          && request.resource.data.deviceId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['day', 'deviceId', 'checkIns', 'checkInMsTotal',
+               'offlineMs', 'offlineSpells', 'hotelNowOpens']);
+        allow delete: if false;
       }
 
       match /staff/{staffId} {
@@ -120,7 +177,8 @@ service cloud.firestore {
       match /{sub}/{docId=**} {
         allow read, write: if deviceOk(hotelId)
           && sub != 'ledger' && sub != 'devices' && sub != 'staff' && sub != 'rooms'
-          && sub != 'bookings' && sub != 'guests';
+          && sub != 'bookings' && sub != 'guests'
+          && sub != 'audit' && sub != 'shifts' && sub != 'metrics';
       }
     }
 

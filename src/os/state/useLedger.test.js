@@ -63,6 +63,16 @@ describe('useLedger', () => {
     expect(result.current.entries.map((e) => e.id)).toEqual(['p1', 'p4'])
   })
 
+  it('sinceMs: queries only clientAt >= sinceMs and returns every kind sorted', () => {
+    const { result } = renderHook(() => useLedger('h1', { sinceMs: 500 }))
+    expect(h.wheres).toEqual([['clientAt', '>=', 500]])
+    act(() => last().next(snap([
+      entry('b', { kind: 'charge', clientAt: 20 }),
+      entry('a', { kind: 'payment', method: 'transfer', clientAt: 10 }),
+    ])))
+    expect(result.current.entries.map((e) => e.id)).toEqual(['a', 'b'])
+  })
+
   it('does not listen without a hotel or a mode', () => {
     renderHook(() => useLedger(null, { unverified: true }))
     renderHook(() => useLedger('h1'))

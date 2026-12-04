@@ -40,5 +40,16 @@ export function useDevices(hotelId) {
   }, [hotelId])
 
   const labels = useMemo(() => Object.fromEntries(value.devices.map((d) => [d.id, d.label || d.id])), [value.devices])
-  return { labels, loading: value.loading }
+  const devices = useMemo(
+    () =>
+      value.devices.map((d) => ({
+        id: d.id,
+        label: d.label || d.id,
+        role: d.role,
+        prefix: d.prefix,
+        lastSeenMs: d.lastSeenAt && typeof d.lastSeenAt.toMillis === 'function' ? d.lastSeenAt.toMillis() : null,
+      })),
+    [value.devices],
+  )
+  return { labels, devices, loading: value.loading }
 }

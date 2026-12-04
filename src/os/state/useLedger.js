@@ -10,16 +10,18 @@ let seq = 0
 
 /**
  * Live ledger entries. Pass { bookingId } for one folio, or { unverified: true } for
- * payments (last 30 days) that are still reported or disputed.
+ * payments (last 30 days) that are still reported or disputed. Pass { sinceMs } for every
+ * entry kind with clientAt at or after that time (Hotel Now, shift close).
  */
 export function useLedger(hotelId, opts = {}) {
-  const { bookingId = null, unverified = false } = opts
-  const key = hotelId ? `${hotelId}|${bookingId || ''}|${unverified ? 'u' : ''}` : null
+  const { bookingId = null, unverified = false, sinceMs = null } = opts
+  const since = Number.isFinite(sinceMs) ? sinceMs : null
+  const key = hotelId ? `${hotelId}|${bookingId || ''}|${unverified ? 'u' : ''}|${since ?? ''}` : null
   const [value, setValue] = useState(EMPTY)
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
-    if (!hotelId || (!bookingId && !unverified)) {
+    if (!hotelId || (!bookingId && !unverified && since === null)) {
       setValue({ raw: [], loading: false, error: null, key })
       return undefined
     }
@@ -30,7 +32,9 @@ export function useLedger(hotelId, opts = {}) {
     registerListener(listenerId)
     const q = bookingId
       ? query(ledgerCol(hotelId), where('bookingId', '==', bookingId))
-      : query(
+      : since !== null && !unverified
+        ? query(ledgerCol(hotelId), where('clientAt', '>=', since))
+        : query(
           ledgerCol(hotelId),
           where('kind', 'in', ['payment', 'verification', 'reversal']),
           where('clientAt', '>=', Date.now() - THIRTY_DAYS),
@@ -62,7 +66,7 @@ export function useLedger(hotelId, opts = {}) {
       if (onOnline) window.removeEventListener('online', onOnline)
       dropListener(listenerId)
     }
-  }, [hotelId, bookingId, unverified, key, retry])
+  }, [hotelId, bookingId, unverified, since, key, retry])
 
   const raw = value.raw
   const entries = useMemo(() => {

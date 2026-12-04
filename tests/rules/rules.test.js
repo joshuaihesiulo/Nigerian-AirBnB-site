@@ -407,3 +407,80 @@ describe('bookings, guests and ledger rules', () => {
     await assertFails(addDoc(collection(db, 'hotels/h2/bookings/b1/events'), bevent()))
   })
 })
+
+const auditEntry = (over = {}) => ({
+  action: 'checked_in',
+  entity: 'booking',
+  entityId: 'b1',
+  bookingId: 'b1',
+  staffId: 's1',
+  deviceId: 'u1',
+  at: serverTimestamp(),
+  clientAt: Date.now(),
+  ...over,
+})
+
+describe('audit, heartbeat, shifts, metrics and practice rules', () => {
+  it('audit: create-only, own deviceId, server time, no extra keys', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const col = collection(db, 'hotels/h1/audit')
+    await assertSucceeds(addDoc(col, auditEntry()))
+    await assertFails(addDoc(col, auditEntry({ deviceId: 'other' })))
+    await assertFails(addDoc(col, auditEntry({ extra: 1 })))
+    await assertFails(addDoc(col, auditEntry({ at: Timestamp.fromMillis(1) })))
+    await assertFails(addDoc(col, auditEntry({ entity: 'guest' })))
+    const ref = await addDoc(col, auditEntry())
+    await assertFails(updateDoc(ref, { reason: 'x' }))
+    await assertFails(deleteDoc(ref))
+    await assertFails(addDoc(collection(db, 'hotels/h2/audit'), auditEntry()))
+  })
+
+  it('devices: a device may update only its own lastSeenAt', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(updateDoc(doc(db, 'hotels/h1/devices/u1'), { lastSeenAt: serverTimestamp() }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/devices/u1'), { role: 'owner' }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/devices/owner1'), { lastSeenAt: serverTimestamp() }))
+  })
+
+  it('shifts: open, close once, never reopen or delete', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const ref = doc(db, 'hotels/h1/shifts/sh1')
+    const open = { status: 'open', openedBy: 's1', openedAt: Date.now(), openingCashKobo: 1000000, deviceId: 'u1' }
+    await assertSucceeds(setDoc(ref, open))
+    const close = {
+      status: 'closed', closedAt: Date.now(), countedCashKobo: 1000000, expectedCashKobo: 1000000,
+      totals: {}, unverifiedCount: 0, signedOffBy: 's1',
+    }
+    await assertFails(updateDoc(ref, { ...close, openingCashKobo: 1 }))
+    await assertFails(updateDoc(ref, { ...close, countedCashKobo: -5 }))
+    await assertSucceeds(updateDoc(ref, close))
+    await assertFails(updateDoc(ref, close))
+    await assertFails(updateDoc(ref, { status: 'open' }))
+    await assertFails(deleteDoc(ref))
+    await assertFails(setDoc(doc(db, 'hotels/h1/shifts/sh2'), { ...open, status: 'closed' }))
+  })
+
+  it('metrics: own device only and never a staff id', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const ref = doc(db, 'hotels/h1/metrics/2026-12-02__u1')
+    await assertSucceeds(setDoc(ref, { day: '2026-12-02', deviceId: 'u1', checkIns: 1 }, { merge: true }))
+    await assertFails(setDoc(ref, { day: '2026-12-02', deviceId: 'u1', staffId: 's1' }, { merge: true }))
+    await assertFails(setDoc(doc(db, 'hotels/h1/metrics/x'), { day: 'd', deviceId: 'other' }))
+  })
+
+  it('practice hotel: enrolled device has full access to its own, not another hotel or an outsider', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1__practice1/rooms/p1'), { number: '1', status: 'vacant_clean' }))
+    await assertSucceeds(getDoc(doc(db, 'hotels/h1__practice1/rooms/p1')))
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1__practice1'), { name: 'Practice', practice: true }))
+    await assertFails(getDoc(doc(db, 'hotels/h2__practice1/rooms/p1')))
+    const outsider = env.authenticatedContext('nobody').firestore()
+    await assertFails(getDoc(doc(outsider, 'hotels/h1__practice1/rooms/p1')))
+  })
+
+  it('real hotel stays gated: reception is still not an admin there', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(setDoc(doc(db, 'hotels/h1'), { name: 'x' }))
+    await assertFails(setDoc(doc(db, 'hotels/h1/staff/s9'), { name: 'x' }))
+  })
+})
