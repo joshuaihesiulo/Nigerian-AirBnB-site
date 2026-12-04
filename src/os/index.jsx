@@ -16,6 +16,8 @@ import { AuditPage } from './ui/AuditPage'
 import { ExportPage } from './ui/ExportPage'
 import { GuestRegister } from './ui/GuestRegister'
 import { PilotPage } from './ui/PilotPage'
+import { PromisesPage } from './ui/PromisesPage'
+import { FounderChecklist } from './ui/FounderChecklist'
 
 // Offline cold start: the service worker is registered the first time the OS opens.
 if (import.meta.env.PROD) import('./pwa.js').catch(() => {})
@@ -36,6 +38,8 @@ export default function OsApp() {
         <Route path="shift" element={<ShiftPage />} />
         <Route path="audit" element={<AuditPage />} />
         <Route path="pilot" element={<PilotPage />} />
+        <Route path="promises" element={<PromisesPage />} />
+        <Route path="founder" element={<FounderChecklist />} />
         <Route path="export"element={<ExportPage />} />
         <Route path="register" element={<GuestRegister />} />
         <Route path="today" element={<TodayLists />} />
