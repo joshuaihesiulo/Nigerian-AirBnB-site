@@ -1,0 +1,8 @@
+/**
+ * Links on the More page. Later tasks append their screens here.
+ * `to` is relative to the OS root; MorePage steps up one route before linking.
+ */
+export const MORE_LINKS = [
+  { to: 'setup', labelKey: 'nav.setup', roles: ['manager', 'owner', 'founder'] },
+  { to: 'settings', labelKey: 'nav.settings', roles: ['manager', 'owner', 'founder'] },
+]

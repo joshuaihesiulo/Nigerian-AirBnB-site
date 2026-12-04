@@ -13,6 +13,9 @@ vi.mock('./state/useNavCounts', () => ({ useNavCounts: () => ({ unverified: 0, c
 vi.mock('./ui/UnverifiedQueue', () => ({ UnverifiedQueue: () => <p>PAYMENTS_PAGE</p> }))
 vi.mock('./ui/Search', () => ({ Search: () => <p>SEARCH_PAGE</p> }))
 vi.mock('./ui/ConflictInbox', () => ({ ConflictInbox: () => <p>CONFLICTS_PAGE</p> }))
+vi.mock('./ui/HotelNow', () => ({ HotelNow: () => <p>NOW_PAGE</p> }))
+vi.mock('./ui/MorePage', () => ({ MorePage: () => <p>MORE_PAGE</p> }))
+vi.mock('./state/useHeartbeat', () => ({ useHeartbeat: () => {} }))
 vi.mock('./ui/SignIn', () => ({ SignIn: () => null }))
 vi.mock('./ui/PinSwitcher', () => ({ PinSwitcher: () => null }))
 vi.mock('./ui/RevokedScreen', () => ({ RevokedScreen: () => null }))
@@ -32,6 +35,16 @@ describe('OS routes', () => {
   it('defaults to the board', () => {
     at('/host/os')
     expect(screen.getByText('BOARD')).toBeInTheDocument()
+  })
+
+  it('serves now and more', () => {
+    at('/host/os/now')
+    expect(screen.getByText('NOW_PAGE')).toBeInTheDocument()
+  })
+
+  it('serves more', () => {
+    at('/host/os/more')
+    expect(screen.getByText('MORE_PAGE')).toBeInTheDocument()
   })
 
   it('serves setup', () => {

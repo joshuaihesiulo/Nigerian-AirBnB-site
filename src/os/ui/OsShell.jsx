@@ -4,6 +4,7 @@ import { db } from '../firebase/client'
 import { SessionProvider, useSession } from '../state/SessionContext'
 import { startSyncWatch, resetSyncSession } from '../state/useSyncStatus'
 import { useNavCounts } from '../state/useNavCounts'
+import { useHeartbeat } from '../state/useHeartbeat'
 import { isManagerRole } from '../domain/roles'
 import { SyncBar } from './SyncBar'
 import { PersistNotice } from './PersistNotice'
@@ -31,6 +32,9 @@ function Gate() {
     return () => resetSyncSession()
   }, [deviceReady, hotelId])
 
+  // Tell the hotel this device is alive (owner's Hotel Now shows how long ago).
+  useHeartbeat(hotelId, status === 'ready')
+
   // Hooks first: the counts only listen once a staff member is signed in.
   const counts = useNavCounts(status === 'ready' && staff ? hotelId : null)
 
@@ -50,6 +54,11 @@ function Gate() {
           <NavLink to="board" className={navLink}>
             {t('nav.board')}
           </NavLink>
+          {isManagerRole(staff.role) && (
+            <NavLink to="now" className={navLink}>
+              {t('nav.now')}
+            </NavLink>
+          )}
           <NavLink to="today" className={navLink}>
             {t('nav.today')}
           </NavLink>
@@ -77,6 +86,9 @@ function Gate() {
               {t('nav.settings')}
             </NavLink>
           )}
+          <NavLink to="more" className={navLink}>
+            {t('nav.more')}
+          </NavLink>
           <span className="ml-auto truncate px-2 text-sm text-gray-600">{t('nav.signedInAs', { name: staff.name })}</span>
           <button
             type="button"
