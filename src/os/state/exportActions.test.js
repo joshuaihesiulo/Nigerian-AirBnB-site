@@ -66,12 +66,19 @@ describe('downloadZip', () => {
   })
   afterEach(() => click.mockRestore())
 
-  it('clicks an anchor with the filename and revokes the object URL', () => {
-    downloadZip([{ name: 'a.txt', content: 'hi' }], 'out.zip')
-    expect(click).toHaveBeenCalledTimes(1)
-    expect(downloaded).toBe('out.zip')
-    expect(URL.createObjectURL.mock.calls[0][0]).toBeInstanceOf(Blob)
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:x')
+  it('clicks an anchor with the filename and revokes the object URL after a delay (M-15)', () => {
+    vi.useFakeTimers()
+    try {
+      downloadZip([{ name: 'a.txt', content: 'hi' }], 'out.zip')
+      expect(click).toHaveBeenCalledTimes(1)
+      expect(downloaded).toBe('out.zip')
+      expect(URL.createObjectURL.mock.calls[0][0]).toBeInstanceOf(Blob)
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1000)
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:x')
+    } finally {
+      vi.useRealTimers()
+    }
     expect(document.querySelector('a[download]')).toBeNull()
   })
 })

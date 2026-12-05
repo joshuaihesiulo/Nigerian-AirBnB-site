@@ -118,13 +118,18 @@ describe('exportFiles', () => {
       name: 'Ade & <Son>',
       phone: '2348012345678',
       consentAt: new Date('2026-12-03T08:00:00.000Z'),
-      address: 'Lagos',
+      fields: { address: 'Lagos', nextOfKin: 'Bisi Ade', purpose: 'Business' },
     },
+    { id: '2348099999999', name: 'Cancelled Guest', phone: '2348099999999', fields: {} },
   ]
   const bookings = [
     {
-      id: 'FD-0001',
+      id: 'autoId1',
+      ref: 'FD-0001',
       guestId: '2348012345678',
+      guestPhone: '2348012345678',
+      createdAt: new Date('2026-12-03T08:00:00.000Z'),
+      rateReason: null,
       guestName: 'Ade & <Son>',
       roomId: '101',
       arrival: '2026-12-03',
@@ -133,13 +138,25 @@ describe('exportFiles', () => {
       source: 'walk_in',
       rateKobo: 1500000,
     },
+    {
+      id: 'autoId2',
+      ref: 'FD-0002',
+      guestId: '2348099999999',
+      guestName: 'Cancelled Guest',
+      roomId: '101',
+      arrival: '2026-12-04',
+      departure: '2026-12-05',
+      status: 'cancelled',
+      source: 'walk_in',
+      rateKobo: 1500000,
+    },
   ]
   const ledger = [
     { id: 'c1', kind: 'charge', bookingId: 'FD-0001', amountKobo: 3000000, clientAt: 1 },
     { id: 'p1', kind: 'payment', method: 'transfer', bookingId: 'FD-0001', amountKobo: 1000000, clientAt: 2 },
     { id: 'v1', kind: 'verification', targetId: 'p1', result: 'verified', clientAt: 3 },
-    { id: 'p2', kind: 'payment', method: 'transfer', bookingId: 'FD-0001', amountKobo: 500000, clientAt: 4 },
-    { id: 'r1', kind: 'reversal', targetId: 'p2', clientAt: 5 },
+    { id: 'p2', kind: 'payment', method: 'transfer', bookingId: 'FD-0001', amountKobo: 500000, clientAt: 4, accountId: 'acc1', reference: 'TRF123' },
+    { id: 'r1', kind: 'reversal', targetId: 'p2', clientAt: 5, reason: 'Duplicate entry', label: 'Payment' },
     { id: 'p3', kind: 'payment', method: 'cash', bookingId: 'FD-0001', amountKobo: 200000, clientAt: 6 },
   ]
   const audit = [{ id: 'a1', action: 'check_in', staffId: 's1', at: 1 }]
@@ -189,10 +206,49 @@ describe('exportFiles', () => {
     expect(rows.find((r) => r.id === 'p1').amount_naira).toBe('10000')
   })
 
-  it('guests.csv has name, phone, consentAt then the registration keys without repeats', () => {
+  it('guests.csv has id, name, phone, consentAt then the registration keys without repeats', () => {
     expect(lines(byName(run())['guests.csv'])[0]).toBe(
-      'name,phone,consentAt,address,stateOfOrigin,nextOfKin,purpose',
+      'id,name,phone,consentAt,address,stateOfOrigin,nextOfKin,purpose',
     )
+  })
+
+  it('guests.csv reads registration values from guest.fields (I-2)', () => {
+    const row = table(byName(run())['guests.csv']).find((r) => r.id === '2348012345678')
+    expect(row.address).toBe('Lagos')
+    expect(row.nextOfKin).toBe('Bisi Ade')
+    expect(row.purpose).toBe('Business')
+  })
+
+  it('bookings.csv carries the booking ref and the guest link (I-2)', () => {
+    const header = lines(byName(run())['bookings.csv'])[0].split(',')
+    for (const col of ['id', 'ref', 'guestId', 'guestPhone', 'createdAt', 'rateReason']) expect(header).toContain(col)
+    const row = table(byName(run())['bookings.csv']).find((r) => r.id === 'autoId1')
+    expect(row.ref).toBe('FD-0001')
+    expect(row.guestId).toBe('2348012345678')
+  })
+
+  it('bookings.csv still lists every booking, cancelled included', () => {
+    expect(lines(byName(run())['bookings.csv'])).toHaveLength(1 + bookings.length)
+  })
+
+  it('folio_lines.csv has the label, reason, account, reference and approval columns (I-2)', () => {
+    const header = lines(byName(run())['folio_lines.csv'])[0].split(',')
+    for (const col of ['label', 'reason', 'chargeType', 'night', 'accountId', 'reference', 'approvedBy', 'staffId', 'deviceId']) {
+      expect(header).toContain(col)
+    }
+    const rows = table(byName(run())['folio_lines.csv'])
+    expect(rows.find((r) => r.id === 'r1').reason).toBe('Duplicate entry')
+    expect(rows.find((r) => r.id === 'p2').reference).toBe('TRF123')
+  })
+
+  it('guest_register.html shows the registration fields, the ref, and leaves out cancelled and no-show (I-2)', () => {
+    const html = byName(run())['guest_register.html']
+    expect(html).toContain('<td>Lagos</td>')
+    expect(html).toContain('<td>Bisi Ade</td>')
+    expect(html).toContain('<td>FD-0001</td>')
+    expect(html).not.toContain('autoId1')
+    expect(html).not.toContain('Cancelled Guest')
+    expect(html).not.toContain('FD-0002')
   })
 
   it('escapes guest names in guest_register.html and lists guests by arrival', () => {

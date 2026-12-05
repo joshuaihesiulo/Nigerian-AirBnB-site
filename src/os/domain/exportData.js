@@ -2,6 +2,7 @@
 import { paymentStatus } from './folio'
 import { formatNaira, koboToNairaText, sumKobo } from './money'
 import { DEFAULT_SETTINGS } from './settings'
+import { t } from '../i18n/t'
 
 const te = new TextEncoder()
 const FORMULA_START = new Set(['=', '+', '-', '@', '\t', '\r'])
@@ -137,27 +138,41 @@ const esc = (v) =>
 
 const byText = (a, b) => String(a).localeCompare(String(b))
 
+// The same rule as the in-app register: a cancelled or no-show booking never stayed.
+const NOT_ARRIVED = ['cancelled', 'no_show']
+
+function registerCell(guest, booking, key) {
+  if (key === 'name') return guest.name ?? booking.guestName
+  if (key === 'phone') return guest.phone ?? booking.guestPhone
+  return guest.fields?.[key] ?? guest[key]
+}
+
 function guestRegisterHtml({ hotelName, bookings, guests, roomNumber, fields, atIso }) {
   const guestById = new Map(guests.map((g) => [g.id, g]))
-  const rows = [...bookings]
+  const rows = bookings
+    .filter((b) => !NOT_ARRIVED.includes(b.status))
     .sort((a, b) => byText(a.arrival, b.arrival) || byText(a.id, b.id))
     .map((b) => {
       const guest = guestById.get(b.guestId) ?? {}
-      const cells = fields.map((f) => {
-        const v = guest[f.key] ?? (f.key === 'name' ? b.guestName : undefined)
-        return `<td>${esc(v)}</td>`
-      })
-      return `<tr><td>${esc(b.id)}</td><td>${esc(b.arrival)}</td><td>${esc(b.departure)}</td><td>${esc(roomNumber.get(b.roomId) ?? b.roomId)}</td>${cells.join('')}</tr>`
+      const cells = fields.map((f) => `<td>${esc(registerCell(guest, b, f.key))}</td>`)
+      return `<tr><td>${esc(b.ref ?? b.id)}</td><td>${esc(b.arrival)}</td><td>${esc(b.departure)}</td><td>${esc(roomNumber.get(b.roomId) ?? b.roomId)}</td>${cells.join('')}</tr>`
     })
-  const head = ['Booking', 'Arrival', 'Departure', 'Room', ...fields.map((f) => f.label ?? f.key)]
+  const head = [
+    t('register.col.booking'),
+    t('register.col.arrival'),
+    t('register.col.departure'),
+    t('register.col.room'),
+    ...fields.map((f) => f.label ?? f.key),
+  ]
     .map((h) => `<th>${esc(h)}</th>`)
     .join('')
+  const title = esc(t('export.register.title', { hotel: hotelName }))
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Guest register: ${esc(hotelName)}</title>
+<title>${title}</title>
 <style>
   body { font-family: system-ui, sans-serif; color: #111; margin: 16px; }
   h1 { font-size: 18px; margin: 0 0 4px; }
@@ -170,8 +185,8 @@ function guestRegisterHtml({ hotelName, bookings, guests, roomNumber, fields, at
 </style>
 </head>
 <body>
-<h1>Guest register: ${esc(hotelName)}</h1>
-<p>Exported ${esc(atIso)}. Ordered by arrival date. Use Save as PDF in the print dialog to make a PDF.</p>
+<h1>${title}</h1>
+<p>${esc(t('export.register.intro', { at: atIso }))}</p>
 <table>
 <thead><tr>${head}</tr></thead>
 <tbody>
@@ -190,7 +205,9 @@ export function exportFiles({ hotel, settings, rooms = [], bookings = [], guests
   const fields = settings?.registrationFields ?? DEFAULT_SETTINGS.registrationFields
   const roomNumber = new Map(rooms.map((r) => [r.id, r.number ?? r.id]))
 
-  const guestCols = [...new Set(['name', 'phone', 'consentAt', ...fields.map((f) => f.key)])]
+  const guestCols = [...new Set(['id', 'name', 'phone', 'consentAt', ...fields.map((f) => f.key)])]
+  // Registration values live under guest.fields; the top-level identity wins over a field of the same name.
+  const guestRows = guests.map((g) => ({ ...(g.fields ?? {}), id: g.id, name: g.name, phone: g.phone, consentAt: g.consentAt }))
 
   const payments = ledger
     .filter((e) => e.kind === 'payment')
@@ -209,46 +226,48 @@ export function exportFiles({ hotel, settings, rooms = [], bookings = [], guests
   for (const row of audit) for (const k of Object.keys(row)) if (!auditCols.includes(k)) auditCols.push(k)
 
   const counts = [
-    ['Rooms', rooms.length],
-    ['Bookings', bookings.length],
-    ['Guests', guests.length],
-    ['Ledger entries', ledger.length],
-    ['Audit entries', audit.length],
+    [t('export.readme.count.rooms'), rooms.length],
+    [t('export.readme.count.bookings'), bookings.length],
+    [t('export.readme.count.guests'), guests.length],
+    [t('export.readme.count.ledger'), ledger.length],
+    [t('export.readme.count.audit'), audit.length],
   ]
+  const fileLines = ['rooms.csv', 'guests.csv', 'bookings.csv', 'folio_lines.csv', 'payments.csv', 'audit.csv', 'guest_register.html']
+    .map((name) => `${name.padEnd(21)}${t(`export.readme.file.${name}`)}`)
   const readme = [
-    `${hotelName} data export`,
-    `Exported at: ${atIso}`,
+    t('export.readme.title', { hotel: hotelName }),
+    t('export.readme.at', { at: atIso }),
     '',
-    'Files',
-    'rooms.csv            Rooms and their status.',
-    'guests.csv           Guest details and the registration fields the hotel asks for.',
-    'bookings.csv         Every booking (stay) with dates and status.',
-    'folio_lines.csv      Every ledger entry: charges, discounts, payments, reversals and verifications. Amounts in kobo.',
-    'payments.csv         Payments with the status worked out from the ledger, and the amount in naira.',
-    'audit.csv            Audit entries.',
-    'guest_register.html  Printable guest register by arrival. Open it in a browser and choose Save as PDF.',
+    t('export.readme.files'),
+    ...fileLines,
     '',
-    'Counts',
+    t('export.readme.counts'),
     ...counts.map(([label, n]) => `${label}: ${n}`),
     '',
-    `Verified payments total: ${formatNaira(verifiedKobo)}`,
+    t('export.readme.verified', { amount: formatNaira(verifiedKobo) }),
     '',
-    'amountKobo is in kobo (100 kobo = 1 naira). amount_naira is naira as a plain number for spreadsheets.',
-    'Records are never edited or deleted. A correction appears as a reversal entry.',
+    t('export.readme.kobo'),
+    t('export.readme.appendOnly'),
     '',
   ].join('\r\n')
 
   return [
     { name: 'README.txt', content: readme },
     { name: 'rooms.csv', content: toCsv(rooms, ['id', 'number', 'status']) },
-    { name: 'guests.csv', content: toCsv(guests, guestCols) },
+    { name: 'guests.csv', content: toCsv(guestRows, guestCols) },
     {
       name: 'bookings.csv',
-      content: toCsv(bookings, ['id', 'guestName', 'roomId', 'arrival', 'departure', 'status', 'source', 'rateKobo']),
+      content: toCsv(bookings, [
+        'id', 'ref', 'guestId', 'guestName', 'guestPhone', 'roomId', 'roomTypeId', 'arrival', 'departure', 'status',
+        'source', 'rateKobo', 'rateReason', 'notes', 'createdAt', 'createdBy', 'deviceId',
+      ]),
     },
     {
       name: 'folio_lines.csv',
-      content: toCsv(ledger, ['id', 'bookingId', 'kind', 'method', 'amountKobo', 'targetId', 'result', 'clientAt']),
+      content: toCsv(ledger, [
+        'id', 'bookingId', 'kind', 'label', 'chargeType', 'night', 'method', 'amountKobo', 'accountId', 'reference',
+        'reason', 'targetId', 'result', 'approvedBy', 'staffId', 'deviceId', 'clientAt', 'at',
+      ]),
     },
     {
       name: 'payments.csv',

@@ -41,5 +41,6 @@ export function downloadZip(files, filename) {
   document.body.appendChild(a)
   a.click()
   a.remove()
-  URL.revokeObjectURL(url)
+  // Revoking at once cancels the download in some browsers (older Safari, Android webviews).
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
