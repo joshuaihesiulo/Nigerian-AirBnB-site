@@ -595,6 +595,8 @@ export default {
   'register.col.departure': 'Departure',
   'register.col.room': 'Room',
   'nav.pilot': 'Pilot numbers',
+  'pilot.stays': 'Stays entered in the system: {percent}% ({system} of {paper} on paper)',
+  'pilot.staysNone': 'Stays entered in the system: no paper checks yet',
   'pilot.title': 'Pilot numbers',
   'pilot.whole': 'Numbers for the whole hotel, never for one person.',
   'pilot.window': 'The last 14 days.',

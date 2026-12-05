@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
-const h = vi.hoisted(() => ({ metrics: { docs: [], loading: false, error: null }, args: null }))
+const h = vi.hoisted(() => ({ metrics: { docs: [], loading: false, error: null }, args: null, papers: { paperChecks: {}, loading: false } }))
 
 vi.mock('../state/SessionContext', () => ({
   useSession: () => ({ hotelId: 'h1', staff: { id: 'rec', name: 'Ada Obi', role: 'reception' } }),
 }))
+vi.mock('../state/useChecklist', () => ({ usePaperChecks: () => h.papers }))
 vi.mock('../state/metricsActions', () => ({
   useMetrics: (...a) => ((h.args = a), h.metrics),
 }))
@@ -15,6 +16,7 @@ import { PilotPage } from './PilotPage'
 beforeEach(() => {
   h.metrics = { docs: [], loading: false, error: null }
   h.args = null
+  h.papers = { paperChecks: {}, loading: false }
 })
 
 describe('PilotPage', () => {
@@ -56,5 +58,18 @@ describe('PilotPage', () => {
     h.metrics = { docs: [{ day: '2026-12-01', deviceId: 'a', hotelNowOpens: 1 }], loading: false, error: null }
     render(<PilotPage />)
     expect(screen.getByText('Average check-in: not enough data yet')).toBeInTheDocument()
+  })
+
+  it('shows the stays-entered percentage from paper checks, even with no metric days (I-5)', () => {
+    const day = new Date().toISOString().slice(0, 10)
+    h.papers = { paperChecks: { [day]: { day, paperGuests: 10, systemGuests: 9 } }, loading: false }
+    render(<PilotPage />)
+    expect(screen.getByText('Stays entered in the system: 90% (9 of 10 on paper)')).toBeInTheDocument()
+  })
+
+  it('says there are no paper checks yet when none exist (I-5)', () => {
+    const { container } = render(<PilotPage />)
+    expect(screen.getByText('Stays entered in the system: no paper checks yet')).toBeInTheDocument()
+    expect(container.textContent).not.toMatch(/NaN|Infinity/)
   })
 })

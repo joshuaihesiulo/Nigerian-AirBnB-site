@@ -61,3 +61,9 @@ export function useChecklist(hotelId) {
     loading: list.loading || papers.loading || staff.loading,
   }
 }
+
+/** Live paper checks only ({ [day]: doc }), for the pilot page. */
+export function usePaperChecks(hotelId) {
+  const papers = useCollection(hotelId, 'pilotPaperChecks', paperChecksCol, withId)
+  return { paperChecks: Object.fromEntries(papers.items.map((p) => [p.id, p])), loading: papers.loading }
+}

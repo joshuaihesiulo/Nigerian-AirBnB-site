@@ -30,3 +30,26 @@ export function metricsSummary(docs) {
     days: days.size,
   }
 }
+
+const isCount = (n) => Number.isInteger(n) && n >= 0
+
+/**
+ * Stays that reached the system compared with the paper register, for paper checks on or
+ * after fromDay (YYYY-MM-DD). Accepts an array or the { [day]: doc } map. percent is null
+ * when there are no paper guests to compare with, never NaN.
+ */
+export function staysEntered(paperChecks, fromDay) {
+  const list = Array.isArray(paperChecks) ? paperChecks : Object.values(paperChecks ?? {})
+  let paperGuests = 0
+  let systemGuests = 0
+  let checks = 0
+  for (const c of list) {
+    if (!c || typeof c.day !== 'string' || c.day < fromDay) continue
+    if (!isCount(c.paperGuests) || !isCount(c.systemGuests)) continue
+    paperGuests += c.paperGuests
+    systemGuests += c.systemGuests
+    checks += 1
+  }
+  const percent = paperGuests > 0 ? Math.round((systemGuests / paperGuests) * 100) : null
+  return { percent, paperGuests, systemGuests, checks }
+}

@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { useSession } from '../state/SessionContext'
 import { useMetrics } from '../state/metricsActions'
-import { metricsSummary } from '../domain/metrics'
+import { usePaperChecks } from '../state/useChecklist'
+import { metricsSummary, staysEntered } from '../domain/metrics'
 import { addDays, lagosToday } from '../domain/dates'
 import { t } from '../i18n/t'
 
@@ -11,6 +12,8 @@ export function PilotPage() {
   const fromDay = useMemo(() => addDays(lagosToday(), -14), [])
   const { docs, loading, error } = useMetrics(hotelId, fromDay)
   const summary = useMemo(() => metricsSummary(docs), [docs])
+  const papers = usePaperChecks(hotelId)
+  const stays = useMemo(() => staysEntered(papers.paperChecks, fromDay), [papers.paperChecks, fromDay])
 
   return (
     <section className="px-4 py-4" aria-labelledby="pilot-title">
@@ -32,6 +35,14 @@ export function PilotPage() {
           <li>{t('pilot.offline', { minutes: summary.offlineMinutes, spells: summary.offlineSpells })}</li>
           <li>{t('pilot.opens', { count: summary.hotelNowOpensPerDay })}</li>
         </ul>
+      )}
+
+      {!papers.loading && (
+        <p className="mt-4 text-base text-gray-900">
+          {stays.percent === null
+            ? t('pilot.staysNone')
+            : t('pilot.stays', { percent: stays.percent, system: stays.systemGuests, paper: stays.paperGuests })}
+        </p>
       )}
     </section>
   )

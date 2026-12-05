@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { metricsSummary } from './metrics'
+import { metricsSummary, staysEntered } from './metrics'
 
 describe('metricsSummary', () => {
   it('aggregates two devices over two days', () => {
@@ -29,5 +29,32 @@ describe('metricsSummary', () => {
     expect(s.avgCheckInSeconds).toBeNull()
     expect(s.days).toBe(1)
     expect(s.hotelNowOpensPerDay).toBe(0)
+  })
+})
+
+describe('staysEntered (I-5)', () => {
+  const checks = [
+    { day: '2026-11-01', paperGuests: 50, systemGuests: 0 },
+    { day: '2026-11-25', paperGuests: 10, systemGuests: 9 },
+    { day: '2026-11-26', paperGuests: 10, systemGuests: 8 },
+  ]
+
+  it('sums system over paper guests for days on or after fromDay, as a whole percent', () => {
+    expect(staysEntered(checks, '2026-11-20')).toEqual({ percent: 85, paperGuests: 20, systemGuests: 17, checks: 2 })
+  })
+
+  it('accepts the { [day]: doc } map the checklist hook returns', () => {
+    const map = Object.fromEntries(checks.map((c) => [c.day, c]))
+    expect(staysEntered(map, '2026-11-20').percent).toBe(85)
+  })
+
+  it('returns a null percent with no paper guests, never NaN', () => {
+    expect(staysEntered([], '2026-11-20')).toEqual({ percent: null, paperGuests: 0, systemGuests: 0, checks: 0 })
+    expect(staysEntered([{ day: '2026-11-25', paperGuests: 0, systemGuests: 0 }], '2026-11-20').percent).toBeNull()
+    expect(staysEntered(null, '2026-11-20').percent).toBeNull()
+  })
+
+  it('skips a check with bad counts entirely', () => {
+    expect(staysEntered([{ day: '2026-11-25', paperGuests: 'x', systemGuests: 3 }, { day: '2026-11-26', paperGuests: 4, systemGuests: 2 }], '2026-11-20').percent).toBe(50)
   })
 })
