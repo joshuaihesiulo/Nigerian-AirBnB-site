@@ -79,5 +79,7 @@ export function useLedger(hotelId, opts = {}) {
     })
   }, [raw, unverified])
 
-  return { entries, all: raw, loading: value.loading, error: value.error }
+  // Until the effect has started the listener for this key, the old value is not this query's answer.
+  const current = value.key === key
+  return { entries: current ? entries : [], all: current ? raw : [], loading: value.loading || !current, error: current ? value.error : null }
 }

@@ -78,4 +78,16 @@ describe('useLedger', () => {
     renderHook(() => useLedger('h1'))
     expect(h.calls).toHaveLength(0)
   })
+
+  it('is loading, not an empty loaded list, on the render where sinceMs first gets a value', () => {
+    const seen = []
+    const { rerender } = renderHook(({ since }) => {
+      const r = useLedger('h1', { sinceMs: since })
+      seen.push({ since, loading: r.loading })
+      return r
+    }, { initialProps: { since: null } })
+    rerender({ since: 1000 })
+    const firstWithSince = seen.find((s) => s.since === 1000)
+    expect(firstWithSince.loading).toBe(true)
+  })
 })

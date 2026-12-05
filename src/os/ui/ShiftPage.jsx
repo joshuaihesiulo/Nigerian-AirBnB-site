@@ -60,7 +60,7 @@ function OpenForm({ ctx }) {
   )
 }
 
-function CloseForm({ ctx, shift, entries, totals, expected }) {
+function CloseForm({ ctx, shift, entries, totals, expected, ledgerReady, ledgerError }) {
   const [counted, setCounted] = useState('')
   const [pin, setPin] = useState('')
   const [error, setError] = useState(null)
@@ -69,7 +69,8 @@ function CloseForm({ ctx, shift, entries, totals, expected }) {
 
   async function submit(e) {
     e.preventDefault()
-    if (busy) return
+    // Expected cash is written once and never corrected: never close on a ledger not yet read.
+    if (busy || !ledgerReady) return
     if (!parsed.ok) return setError(t('shift.err.badAmount'))
     setError(null)
     setBusy(true)
@@ -104,7 +105,10 @@ function CloseForm({ ctx, shift, entries, totals, expected }) {
         />
       </label>
       {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
-      <button type="submit" disabled={busy} className={primary}>{t('shift.close')}</button>
+      {!ledgerReady && (
+        <p className="text-sm font-medium text-gray-900">{ledgerError ? t('shift.ledgerError') : t('shift.ledgerLoading')}</p>
+      )}
+      <button type="submit" disabled={busy || !ledgerReady} className={primary}>{t('shift.close')}</button>
       <p className="text-xs text-gray-700">{t('shift.unverifiedNote', { count: totals.unverifiedIds.length })}</p>
     </form>
   )
@@ -114,10 +118,11 @@ export function ShiftPage() {
   const { hotelId, staff } = useSession()
   const deviceId = auth.currentUser?.uid
   const now = useNow()
-  const { openShift: open, recent } = useShifts(hotelId, deviceId)
+  const { openShift: open, recent, loading: shiftsLoading, error: shiftsError } = useShifts(hotelId, deviceId)
   // A payment from an earlier shift may be reversed now, so look back 30 days (stable per day).
   const sinceMs = useMemo(() => (open ? lagosDayStartMs(addDays(lagosToday(new Date(now)), -30)) : null), [open, now])
-  const { entries } = useLedger(hotelId, { sinceMs })
+  const { entries, loading: ledgerLoading, error: ledgerError } = useLedger(hotelId, { sinceMs })
+  const ledgerReady = !ledgerLoading && !ledgerError
   const ctx = useMemo(() => ({ hotelId, staffId: staff?.id, role: staff?.role, deviceId }), [hotelId, staff, deviceId])
 
   const totals = useMemo(
@@ -131,7 +136,12 @@ export function ShiftPage() {
     <section className="px-4 py-4" aria-labelledby="shift-title">
       <h1 id="shift-title" className="text-2xl font-semibold text-gray-900">{t('shift.title')}</h1>
 
-      {!open ? (
+      {/* Never offer Open before this device's shifts are known: that could open a second shift. */}
+      {!open && shiftsLoading ? (
+        <p className="mt-4 text-base text-gray-800">{t('shift.loading')}</p>
+      ) : !open && shiftsError ? (
+        <p role="alert" className="mt-4 text-sm font-medium text-red-700">{t('shift.loadError')}</p>
+      ) : !open ? (
         <OpenForm ctx={ctx} />
       ) : (
         <div className="mt-4 space-y-4">
@@ -161,7 +171,16 @@ export function ShiftPage() {
               </ul>
             </div>
           )}
-          <CloseForm key={open.id} ctx={ctx} shift={open} entries={entries} totals={totals} expected={expected} />
+          <CloseForm
+            key={open.id}
+            ctx={ctx}
+            shift={open}
+            entries={entries}
+            totals={totals}
+            expected={expected}
+            ledgerReady={ledgerReady}
+            ledgerError={!!ledgerError}
+          />
         </div>
       )}
 

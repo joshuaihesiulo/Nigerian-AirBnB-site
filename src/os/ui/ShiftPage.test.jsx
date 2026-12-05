@@ -6,6 +6,7 @@ const NOW = Date.parse('2026-12-02T12:00:00Z')
 const h = vi.hoisted(() => ({
   shifts: { openShift: null, recent: [], loading: false },
   entries: [],
+  ledger: { loading: false, error: null },
   open: vi.fn(),
   close: vi.fn(),
 }))
@@ -13,7 +14,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../firebase/client', () => ({ auth: { currentUser: { uid: 'me' } } }))
 vi.mock('../state/SessionContext', () => ({ useSession: () => ({ hotelId: 'h1', staff: { id: 'rec', role: 'reception' } }) }))
 vi.mock('../state/useShifts', () => ({ useShifts: () => h.shifts }))
-vi.mock('../state/useLedger', () => ({ useLedger: () => ({ entries: h.entries, all: h.entries, loading: false }) }))
+vi.mock('../state/useLedger', () => ({ useLedger: () => ({ entries: h.entries, all: h.entries, ...h.ledger }) }))
 vi.mock('../state/useNow', () => ({ useNow: () => NOW }))
 vi.mock('../state/shiftActions', () => ({
   openShift: (...a) => h.open(...a),
@@ -29,10 +30,43 @@ const pay = (id, method, amountKobo, extra = {}) => ({ id, kind: 'payment', meth
 beforeEach(() => {
   h.shifts = { openShift: null, recent: [], loading: false }
   h.entries = []
+  h.ledger = { loading: false, error: null }
   h.open.mockReset()
   h.close.mockReset()
   h.open.mockResolvedValue({ id: 'x', committed: new Promise(() => {}) })
   h.close.mockResolvedValue({ id: 'x', committed: new Promise(() => {}) })
+})
+
+describe('ShiftPage loading (fix wave)', () => {
+  it("does not offer to open a shift until this device's shifts have loaded", () => {
+    h.shifts = { openShift: null, recent: [], loading: true }
+    view()
+    expect(screen.queryByRole('button', { name: 'Open shift' })).toBeNull()
+    expect(screen.getByText('Loading shifts…')).toBeInTheDocument()
+  })
+
+  it('does not offer to open a shift when the shifts could not be read', () => {
+    h.shifts = { openShift: null, recent: [], loading: false, error: 'unavailable' }
+    view()
+    expect(screen.queryByRole('button', { name: 'Open shift' })).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read the shifts on this device')
+  })
+
+  it('cannot close while the ledger is still loading', () => {
+    h.shifts = { openShift: open, recent: [], loading: false }
+    h.ledger = { loading: true, error: null }
+    view()
+    expect(screen.getByRole('button', { name: 'Close shift' })).toBeDisabled()
+    expect(screen.getByText(/Still loading this shift.s payments/)).toBeInTheDocument()
+  })
+
+  it('cannot close when the ledger could not be read', () => {
+    h.shifts = { openShift: open, recent: [], loading: false }
+    h.ledger = { loading: false, error: 'unavailable' }
+    view()
+    expect(screen.getByRole('button', { name: 'Close shift' })).toBeDisabled()
+    expect(screen.getByText(/Could not read this shift.s payments/)).toBeInTheDocument()
+  })
 })
 
 describe('ShiftPage', () => {

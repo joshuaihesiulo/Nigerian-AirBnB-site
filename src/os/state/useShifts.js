@@ -8,11 +8,11 @@ const RECENT = 20
 
 /** This device's shifts, live: the open one (or null) and the last closed ones, newest first. */
 export function useShifts(hotelId, deviceId) {
-  const [value, setValue] = useState({ raw: [], loading: true })
+  const [value, setValue] = useState({ raw: [], loading: true, error: null })
 
   useEffect(() => {
     if (!hotelId || !deviceId) {
-      setValue({ raw: [], loading: false })
+      setValue({ raw: [], loading: false, error: null })
       return undefined
     }
     seq += 1
@@ -27,11 +27,11 @@ export function useShifts(hotelId, deviceId) {
           hasPendingWrites: snap.metadata.hasPendingWrites,
           pendingDocs: snap.docs.filter((d) => d.metadata.hasPendingWrites).length,
         })
-        setValue({ raw: snap.docs.map((d) => ({ id: d.id, ...d.data() })), loading: false })
+        setValue({ raw: snap.docs.map((d) => ({ id: d.id, ...d.data() })), loading: false, error: null })
       },
       (err) => {
         reportListenerError(listenerId, err?.code)
-        setValue((v) => ({ ...v, loading: false }))
+        setValue((v) => ({ ...v, loading: false, error: err?.code || 'error' }))
       },
     )
     return () => {
@@ -46,6 +46,6 @@ export function useShifts(hotelId, deviceId) {
       .filter((s) => s.status === 'closed')
       .sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0))
       .slice(0, RECENT)
-    return { openShift: open[0] ?? null, recent, loading: value.loading }
+    return { openShift: open[0] ?? null, recent, loading: value.loading, error: value.error }
   }, [value])
 }
