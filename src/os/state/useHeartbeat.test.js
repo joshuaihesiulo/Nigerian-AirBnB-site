@@ -12,7 +12,7 @@ vi.mock('firebase/firestore', () => ({
 }))
 
 import { useHeartbeat } from './useHeartbeat'
-import { resetSyncStore } from './useSyncStatus'
+import { resetSyncStore, computeSyncStatus } from './useSyncStatus'
 
 beforeEach(() => {
   resetSyncStore()
@@ -34,6 +34,11 @@ describe('useHeartbeat', () => {
     expect(h.setDoc.mock.calls[0][1]).toEqual({ lastSeenAt: 'TS' })
     vi.advanceTimersByTime(120000)
     expect(h.setDoc).toHaveBeenCalledTimes(2)
+  })
+  it('a heartbeat is not shown as a pending change of the user (M-7)', () => {
+    h.setDoc.mockImplementationOnce(() => new Promise(() => {}))
+    renderHook(() => useHeartbeat('h1', true))
+    expect(computeSyncStatus().pendingWrites).toBe(0)
   })
   it('stops the timer on unmount', () => {
     const { unmount } = renderHook(() => useHeartbeat('h1', true))

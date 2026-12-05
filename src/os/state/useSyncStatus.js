@@ -109,8 +109,13 @@ export function dropListener(id) {
  * Track a write no listener covers (ledger, history, staff). With the persistent
  * cache, setDoc and batch.commit promises resolve only on server acknowledgement.
  * Returns the same promise.
+ *
+ * { background: true } is for fire-and-forget device writes the user did not make
+ * (heartbeat, pilot counters, practice seed): they still pass through here, but are
+ * not shown as the user's changes waiting, so the status bar stays honest.
  */
-export function trackWrite(promise) {
+export function trackWrite(promise, { background = false } = {}) {
+  if (background) return promise
   inFlight += 1
   const epoch = sessionEpoch
   emit()
@@ -176,7 +181,10 @@ export function computeSyncStatus(now = Date.now()) {
   // A tracked write may also show up as a pending doc in a listener: take the larger, not the sum.
   const pendingWrites = Math.max(listenerPending, inFlight)
   const online = navigator.onLine !== false
-  const base = { pendingWrites, lastSyncedAt }
+  // Real connectivity, independent of pending writes: no network, no live listener, a
+  // listener still answering from the cache, or the server never heard from.
+  const offline = !online || listeners.size === 0 || anyFromCache || lastSyncedAt === null
+  const base = { pendingWrites, lastSyncedAt, offline }
 
   if (anyDenied) {
     const label =
@@ -188,7 +196,7 @@ export function computeSyncStatus(now = Date.now()) {
     return { ...base, state: 'saving', label: t(key, { count: pendingWrites }) }
   }
   if (unconfirmed) return { ...base, state: 'saving', label: t('sync.savedOnPhone') }
-  if (!online || listeners.size === 0 || anyFromCache || lastSyncedAt === null) {
+  if (offline) {
     return { ...base, state: 'offline', label: t('sync.savedOnPhone') }
   }
   return { ...base, state: 'synced', label: ageLabel(lastSyncedAt, now) }

@@ -22,7 +22,9 @@ function bump(hotelId, deviceId, counters) {
   const data = { day, deviceId }
   for (const [k, v] of Object.entries(counters)) data[k] = increment(v)
   try {
-    return Promise.resolve(trackWrite(setDoc(metricsDoc(hotelId, `${day}__${deviceId}`), data, { merge: true }))).then(
+    // Background: a pilot counter is not one of the user's changes waiting to send.
+    const write = setDoc(metricsDoc(hotelId, `${day}__${deviceId}`), data, { merge: true })
+    return Promise.resolve(trackWrite(write, { background: true })).then(
       () => undefined,
       () => undefined,
     )
@@ -41,10 +43,12 @@ export function recordHotelNowOpen(hotelId, deviceId) {
   return bump(hotelId, deviceId, { hotelNowOpens: 1 })
 }
 
-/** While enabled, counts spells of 5 s or more spent offline (when the spell ends). */
+/**
+ * While enabled, counts spells of 5 s or more spent offline (when the spell ends).
+ * Uses real connectivity, so a write queued while offline does not end the spell.
+ */
 export function useOfflineMetrics(hotelId, deviceId, enabled) {
-  const { state } = useSyncStatus()
-  const offline = state === 'offline'
+  const { offline } = useSyncStatus()
   const since = useRef(null)
 
   useEffect(() => {

@@ -443,6 +443,7 @@ export default {
   'more.empty': 'Nothing else here yet.',
   'hnow.title': 'Hotel Now',
   'hnow.staleOffline': 'This phone is offline. This may be out of date: the numbers below are what this phone last received.',
+  'hnow.staleNoAccess': 'This phone cannot read the hotel right now. This may be out of date: the numbers below are what this phone last received.',
   'hnow.staleDesk': 'This may be out of date: the front desk has not been heard from for a while.',
   'hnow.lastHeard': 'Last heard from the desk: {age}',
   'hnow.noOtherDevice': 'No other device has reported yet.',

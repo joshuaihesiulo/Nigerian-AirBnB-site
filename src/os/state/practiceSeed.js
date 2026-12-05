@@ -46,5 +46,5 @@ export async function seedPractice(realHotelId, practiceId) {
       status: 'vacant_clean',
     })
   }
-  trackWrite(batch.commit()).catch(() => {})
+  trackWrite(batch.commit(), { background: true }).catch(() => {})
 }

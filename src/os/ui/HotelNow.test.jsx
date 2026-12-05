@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const NOW = Date.parse('2026-12-02T12:00:00Z')
-const h = vi.hoisted(() => ({ rooms: [], bookings: [], entries: [], devices: [], sync: { state: 'synced' }, opened: vi.fn() }))
+const h = vi.hoisted(() => ({ rooms: [], bookings: [], entries: [], devices: [], sync: { state: 'synced', offline: false }, opened: vi.fn() }))
 
 vi.mock('../firebase/client', () => ({ auth: { currentUser: { uid: 'me' } } }))
 vi.mock('../state/SessionContext', () => ({ useSession: () => ({ hotelId: 'h1' }) }))
@@ -31,7 +31,7 @@ beforeEach(() => {
   h.bookings = []
   h.entries = [pay('p1', 'cash', 500000), pay('p2', 'transfer', 2000000)]
   h.devices = [{ id: 'desk', label: 'Desk', lastSeenMs: NOW - 14 * 60000 }]
-  h.sync = { state: 'synced' }
+  h.sync = { state: 'synced', offline: false }
   h.opened.mockClear()
 })
 
@@ -74,10 +74,24 @@ describe('HotelNow', () => {
   })
 
   it('warns when this device is offline even if the desk was seen a minute ago', () => {
-    h.sync = { state: 'offline' }
+    h.sync = { state: 'offline', offline: true }
     h.devices = [{ id: 'desk', label: 'Desk', lastSeenMs: NOW - 60000 }]
     view()
     expect(screen.getByText(/This may be out of date/)).toBeInTheDocument()
+  })
+
+  it('warns when offline even while a write of this device is still pending (I-1)', () => {
+    h.sync = { state: 'saving', pendingWrites: 1, offline: true }
+    h.devices = [{ id: 'desk', label: 'Desk', lastSeenMs: NOW - 60000 }]
+    view()
+    expect(screen.getByText(/This may be out of date/)).toBeInTheDocument()
+  })
+
+  it('warns when this device cannot read the hotel (error state)', () => {
+    h.sync = { state: 'error', pendingWrites: 0, offline: true }
+    h.devices = [{ id: 'desk', label: 'Desk', lastSeenMs: NOW - 60000 }]
+    view()
+    expect(screen.getByText(/cannot read the hotel right now. This may be out of date/)).toBeInTheDocument()
   })
 
   it('shows open issues with links', () => {

@@ -244,6 +244,54 @@ describe('trackWrite and startSyncWatch', () => {
   })
 })
 
+describe('connectivity independent of pending writes (fix wave I-1, M-7)', () => {
+  it('reports offline while a write is pending and the device has no connection', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      registerListener('rooms')
+      reportSnapshot('rooms', server)
+      setOnline(false)
+      trackWrite(new Promise(() => {}))
+    })
+    expect(result.current.state).toBe('saving')
+    expect(result.current.offline).toBe(true)
+  })
+
+  it('reports offline when listeners answer from cache even if the browser says online', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      registerListener('rooms')
+      reportSnapshot('rooms', { fromCache: true, hasPendingWrites: true, pendingDocs: 1 })
+    })
+    expect(result.current.state).toBe('saving')
+    expect(result.current.offline).toBe(true)
+  })
+
+  it('is not offline when online with server snapshots and a pending write', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    act(() => {
+      registerListener('rooms')
+      reportSnapshot('rooms', server)
+      trackWrite(new Promise(() => {}))
+    })
+    expect(result.current.offline).toBe(false)
+  })
+
+  it('a background write is not counted as a pending change', () => {
+    const { result } = renderHook(() => useSyncStatus())
+    let returned
+    const p = new Promise(() => {})
+    act(() => {
+      registerListener('rooms')
+      reportSnapshot('rooms', server)
+      returned = trackWrite(p, { background: true })
+    })
+    expect(returned).toBe(p)
+    expect(result.current.pendingWrites).toBe(0)
+    expect(result.current.state).toBe('synced')
+  })
+})
+
 describe('registered listeners', () => {
   it('the gap before the first snapshot is not synced', () => {
     const { result } = renderHook(() => useSyncStatus())

@@ -14,7 +14,9 @@ export function useHeartbeat(hotelId, enabled) {
       const uid = auth.currentUser?.uid
       if (!uid) return
       // Fire and forget: a failed heartbeat is itself the signal (the owner sees the age grow).
-      trackWrite(setDoc(devicesDoc(hotelId, uid), { lastSeenAt: serverTimestamp() }, { merge: true })).catch(() => {})
+      // Background: not shown as one of the user's changes waiting.
+      const write = setDoc(devicesDoc(hotelId, uid), { lastSeenAt: serverTimestamp() }, { merge: true })
+      trackWrite(write, { background: true }).catch(() => {})
     }
     const onVisible = () => {
       if (document.visibilityState === 'visible') beat()

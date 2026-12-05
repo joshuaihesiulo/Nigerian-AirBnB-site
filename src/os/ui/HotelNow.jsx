@@ -62,8 +62,10 @@ export function HotelNow() {
   const me = auth.currentUser?.uid
   const others = snap.devices.filter((d) => d.id !== me && d.lastSeenMs != null)
   const desk = others[0] ?? null
-  const offline = sync.state === 'offline'
-  const stale = offline || (desk != null && desk.ageMs > STALE_MS)
+  // Real connectivity, not the summary label: a queued write of this device must not hide it.
+  const denied = sync.state === 'error'
+  const offline = sync.offline === true
+  const stale = denied || offline || (desk != null && desk.ageMs > STALE_MS)
   const moneyRows = METHODS.filter((m) => {
     const v = snap.money.byMethod[m]
     return v.verifiedKobo > 0 || v.reportedKobo > 0
@@ -75,7 +77,7 @@ export function HotelNow() {
 
       {stale && (
         <p role="status" className="rounded-lg border border-gray-400 bg-gray-50 p-3 text-sm font-medium text-gray-900">
-          {offline ? t('hnow.staleOffline') : t('hnow.staleDesk')}
+          {denied ? t('hnow.staleNoAccess') : offline ? t('hnow.staleOffline') : t('hnow.staleDesk')}
         </p>
       )}
 
