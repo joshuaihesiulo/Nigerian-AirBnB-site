@@ -272,6 +272,21 @@ describe('FolioPanel discounts', () => {
     expect(h.postDiscount).toHaveBeenCalledWith(ctx, 'b1', { amountKobo: 600000, reason: 'Loyal guest', approvedBy: 'mgr' })
   })
 
+  it('when the approved discount fails to post, the error shows on the discount form (I-4)', async () => {
+    h.check.mockResolvedValue({ ok: true, staff: { id: 'mgr', name: 'Bola', role: 'manager' } })
+    h.postDiscount.mockRejectedValue(Object.assign(new Error('x'), { code: 'reasonRequired' }))
+    setup([night])
+    openDiscount('6000')
+    const pin = await screen.findByLabelText('Manager PIN')
+    await screen.findByRole('option', { name: /Bola/ })
+    fireEvent.change(pin, { target: { value: '1234' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(h.postDiscount).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByLabelText('Manager PIN')).toBeNull())
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Apply discount' })).toBeInTheDocument()
+  })
+
   it('needs a reason', () => {
     setup([night])
     fireEvent.click(screen.getByRole('button', { name: 'Discount' }))

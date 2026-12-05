@@ -37,6 +37,7 @@ vi.mock('firebase/firestore', () => ({
 }))
 
 import { openShift, closeShift } from './shiftActions'
+import { checkStaffPin } from './pinCheck'
 
 const ctx = { hotelId: 'h1', staffId: 'rec', deviceId: 'dev1' }
 const NOW = Date.parse('2026-12-02T12:00:00Z')
@@ -111,6 +112,15 @@ describe('closeShift', () => {
     await expect(closeShift(ctx, shift, { countedCashKobo: v, entries: [], pin: '3333' })).rejects.toMatchObject({ code: 'badAmount' })
     expect(h.batches).toHaveLength(0)
   })
+  it('in practice, checks the PIN against the real hotel staff and writes under the practice hotel (I-3)', async () => {
+    checkStaffPin.mockClear()
+    const pctx = { ...ctx, hotelId: 'h1__practice1' }
+    await closeShift(pctx, shift, { countedCashKobo: 1000000, entries: [], pin: '3333' })
+    expect(checkStaffPin).toHaveBeenCalledWith('h1', 'rec', '3333')
+    const b = h.batches.at(-1)
+    expect(b.ops.every((o) => o.path.startsWith('hotels/h1__practice1/'))).toBe(true)
+  })
+
   it('refuses a shift that is already closed', async () => {
     await expect(closeShift(ctx, { ...shift, status: 'closed' }, { countedCashKobo: 0, entries: [], pin: '3333' })).rejects.toMatchObject({ code: 'notOpen' })
     expect(h.batches).toHaveLength(0)

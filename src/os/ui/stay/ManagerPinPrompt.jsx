@@ -18,17 +18,34 @@ const label = 'mb-1 block text-sm font-medium text-gray-800'
  * only after a correct PIN; a wrong PIN or a lockout approves nothing.
  */
 export function ManagerPinPrompt({ onApproved, onClose, returnFocus, intro }) {
-  const { hotelId } = useSession()
+  const { hotelId, realHotelId } = useSession()
+  // Staff live only in the real hotel, so practice mode checks real managers' PINs.
+  const staffHotelId = realHotelId ?? hotelId
   const [managers, setManagers] = useState(null)
   const [managerId, setManagerId] = useState('')
   const [pin, setPin] = useState('')
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
+  // False once the prompt is closed or unmounted: a late PIN result then approves nothing.
+  const aliveRef = useRef(true)
+
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
+
+  function close() {
+    if (sending.current) return
+    aliveRef.current = false
+    onClose?.()
+  }
 
   useEffect(() => {
     let alive = true
-    getDocs(staffCol(hotelId))
+    getDocs(staffCol(staffHotelId))
       .then((snap) => {
         if (!alive) return
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((s) => isManagerRole(s.role))
@@ -39,7 +56,7 @@ export function ManagerPinPrompt({ onApproved, onClose, returnFocus, intro }) {
     return () => {
       alive = false
     }
-  }, [hotelId])
+  }, [staffHotelId])
 
   async function submit(e) {
     e.preventDefault()
@@ -48,28 +65,32 @@ export function ManagerPinPrompt({ onApproved, onClose, returnFocus, intro }) {
     sending.current = true
     setBusy(true)
     setMessage(null)
+    let text
     try {
-      const res = await checkStaffPin(hotelId, managerId, pin)
-      if (res.ok) {
+      const res = await checkStaffPin(staffHotelId, managerId, pin)
+      if (!aliveRef.current) return
+      if (res.ok && isManagerRole(res.staff?.role)) {
+        sending.current = false
         onApproved(managerId)
         return
       }
-      setPin('')
-      setMessage(
-        res.reason === 'locked'
+      text = res.ok
+        ? t('manager.notManager')
+        : res.reason === 'locked'
           ? t('pin.locked', { seconds: Math.ceil((res.remainingMs ?? 0) / 1000) })
-          : t('pin.wrong'),
-      )
+          : t('pin.wrong')
     } catch {
-      setPin('')
-      setMessage(t('pin.wrong'))
+      if (!aliveRef.current) return
+      text = t('pin.wrong')
     }
     sending.current = false
+    setPin('')
+    setMessage(text)
     setBusy(false)
   }
 
   return (
-    <ModalSheet labelledBy="manager-title" onClose={onClose} returnFocus={returnFocus} closeOnBackdrop={false}>
+    <ModalSheet labelledBy="manager-title" onClose={close} returnFocus={returnFocus} closeOnBackdrop={false}>
       <form onSubmit={submit} noValidate>
         <h2 id="manager-title" className="text-xl font-semibold text-gray-900">
           {t('manager.title')}
@@ -128,8 +149,9 @@ export function ManagerPinPrompt({ onApproved, onClose, returnFocus, intro }) {
         )}
         <button
           type="button"
-          onClick={onClose}
-          className="mt-2 min-h-[44px] w-full rounded-lg text-sm font-medium text-gray-700 underline"
+          onClick={close}
+          disabled={busy}
+          className="mt-2 min-h-[44px] w-full rounded-lg text-sm font-medium text-gray-700 underline disabled:cursor-not-allowed disabled:opacity-50"
         >
           {t('board.cancel')}
         </button>

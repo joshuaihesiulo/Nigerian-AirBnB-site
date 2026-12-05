@@ -6,6 +6,7 @@ import { auditEntry } from '../domain/audit'
 import { StayError, needArgs, newDoc, finish } from './actionBase'
 import { addAuditOp } from './auditOps'
 import { checkStaffPin } from './pinCheck'
+import { baseHotelId } from '../domain/practice'
 
 export { StayError }
 
@@ -52,7 +53,8 @@ export async function closeShift(ctx, shift, { countedCashKobo, entries, pin }) 
   needArgs(ctx)
   if (!shift || shift.status !== 'open') throw new StayError('notOpen')
   if (!isCount(countedCashKobo)) throw new StayError('badAmount')
-  const check = await checkStaffPin(ctx.hotelId, ctx.staffId, pin)
+  // Staff live only in the real hotel: in practice the PIN is still checked against them.
+  const check = await checkStaffPin(baseHotelId(ctx.hotelId), ctx.staffId, pin)
   if (!check.ok) throw new StayError(check.reason === 'locked' ? 'pinLocked' : 'wrongPin')
 
   const closedAt = Date.now()

@@ -340,6 +340,7 @@ export default {
   'stay.queued': '{what}. Saved on this phone.',
   'stay.saved': '{what} and saved.',
   'stay.saveFailed': '{what} could not be saved. Check the folio before relying on it.',
+  'manager.notManager': 'Only a manager, owner or founder can approve this.',
   'manager.title': 'Manager approval',
   'manager.intro': 'A manager, owner or founder must enter their PIN to approve this.',
   'manager.who': 'Approved by',

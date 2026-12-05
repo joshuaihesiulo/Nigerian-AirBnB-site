@@ -153,7 +153,12 @@ export function DiscountSheet({ ctx, booking, settings, onSaved, onClose, return
     run(() => postDiscount(ctx, booking.id, { amountKobo: kobo, reason: reason.trim(), approvedBy }), errorText)
 
   if (asking) {
-    return <ManagerPinPrompt onApproved={(managerId) => post(managerId)} onClose={() => setAsking(false)} returnFocus={returnFocus} />
+    // Back to the form before posting, so a failed post shows its error where it can be seen.
+    const approved = (managerId) => {
+      setAsking(false)
+      post(managerId)
+    }
+    return <ManagerPinPrompt onApproved={approved} onClose={() => setAsking(false)} returnFocus={returnFocus} />
   }
 
   return (
