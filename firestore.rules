@@ -12,8 +12,10 @@ service cloud.firestore {
     }
 
     // The caller must have an enrolled device doc under this hotel (or its real hotel).
+    // A practice id of a practice id ("h1__practice1__practice1") is never valid.
     function deviceOk(hotelId) {
       return request.auth != null
+        && !isPractice(baseId(hotelId))
         && exists(/databases/$(database)/documents/hotels/$(baseId(hotelId))/devices/$(request.auth.uid));
     }
 
@@ -87,12 +89,15 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Never written inside a practice hotel: a planted device doc there could hijack a
+      // session lookup or open a sandbox to an outsider.
       match /devices/{uid} {
         allow read: if deviceOk(hotelId);
-        allow write: if isAdmin(hotelId);
-        // A device may only report that it is alive.
-        allow update: if request.auth.uid == uid && deviceOk(hotelId)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt']);
+        allow write: if isAdmin(hotelId) && !isPractice(hotelId);
+        // A device may only report that it is alive, stamped with the server time.
+        allow update: if request.auth.uid == uid && deviceOk(hotelId) && !isPractice(hotelId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt'])
+          && request.resource.data.lastSeenAt == request.time;
       }
 
       // Audit entries are append-only, stamped by the server.
@@ -128,19 +133,63 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Pilot counters per device per day: never a staff id.
+      // Pilot counters per device per day: never a staff id. The doc id is "<day>__<uid>"
+      // of the writing device, so one device can never add to another's numbers.
+      function metricsOk(metricId) {
+        let d = request.resource.data;
+        return d.deviceId == request.auth.uid
+          && d.day is string
+          && metricId == d.day + '__' + request.auth.uid
+          && d.keys().hasOnly(['day', 'deviceId', 'checkIns', 'checkInMsTotal',
+               'offlineMs', 'offlineSpells', 'hotelNowOpens'])
+          && d.get('checkIns', 0) is int
+          && d.get('checkInMsTotal', 0) is int
+          && d.get('offlineMs', 0) is int
+          && d.get('offlineSpells', 0) is int
+          && d.get('hotelNowOpens', 0) is int;
+      }
+
       match /metrics/{metricId} {
         allow read: if deviceOk(hotelId);
-        allow create, update: if deviceOk(hotelId)
-          && request.resource.data.deviceId == request.auth.uid
-          && request.resource.data.keys().hasOnly(['day', 'deviceId', 'checkIns', 'checkInMsTotal',
-               'offlineMs', 'offlineSpells', 'hotelNowOpens']);
+        allow create: if deviceOk(hotelId) && metricsOk(metricId);
+        allow update: if deviceOk(hotelId) && metricsOk(metricId)
+          && resource.data.deviceId == request.auth.uid
+          && request.resource.data.day == resource.data.day;
         allow delete: if false;
       }
 
+      // Pilot checklist ticks: owner or founder device only (every device inside practice).
+      match /checklist/{key} {
+        allow read: if deviceOk(hotelId);
+        allow create, update: if isAdmin(hotelId)
+          && request.resource.data.keys().hasOnly(['done', 'staffId', 'at'])
+          && request.resource.data.done is bool
+          && request.resource.data.staffId is string
+          && request.resource.data.at == request.time;
+        allow delete: if false;
+      }
+
+      // Daily paper-versus-system check: any enrolled device, saved again the same day, never deleted.
+      match /paperChecks/{day} {
+        allow read: if deviceOk(hotelId);
+        allow create, update: if deviceOk(hotelId)
+          && request.resource.data.keys().hasOnly(['day', 'paperGuests', 'paperCashKobo', 'systemGuests',
+               'systemCashKobo', 'note', 'staffId', 'at'])
+          && request.resource.data.day == day
+          && request.resource.data.paperGuests is int && request.resource.data.paperGuests >= 0
+          && request.resource.data.paperCashKobo is int && request.resource.data.paperCashKobo >= 0
+          && request.resource.data.systemGuests is int && request.resource.data.systemGuests >= 0
+          && request.resource.data.systemCashKobo is int && request.resource.data.systemCashKobo >= 0
+          && request.resource.data.note is string && request.resource.data.note.size() <= 500
+          && request.resource.data.staffId is string
+          && request.resource.data.at == request.time;
+        allow delete: if false;
+      }
+
+      // Staff live only in the real hotel; practice checks PINs against them there.
       match /staff/{staffId} {
         allow read: if deviceOk(hotelId);
-        allow write: if isAdmin(hotelId);
+        allow write: if isAdmin(hotelId) && !isPractice(hotelId);
       }
 
       match /rooms/{roomId} {
@@ -178,7 +227,8 @@ service cloud.firestore {
         allow read, write: if deviceOk(hotelId)
           && sub != 'ledger' && sub != 'devices' && sub != 'staff' && sub != 'rooms'
           && sub != 'bookings' && sub != 'guests'
-          && sub != 'audit' && sub != 'shifts' && sub != 'metrics';
+          && sub != 'audit' && sub != 'shifts' && sub != 'metrics'
+          && sub != 'checklist' && sub != 'paperChecks';
       }
     }
 

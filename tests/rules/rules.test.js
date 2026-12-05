@@ -484,3 +484,91 @@ describe('audit, heartbeat, shifts, metrics and practice rules', () => {
     await assertFails(setDoc(doc(db, 'hotels/h1/staff/s9'), { name: 'x' }))
   })
 })
+
+const paperCheck = (over = {}) => ({
+  day: '2026-12-02',
+  paperGuests: 5,
+  paperCashKobo: 1000000,
+  systemGuests: 4,
+  systemCashKobo: 900000,
+  note: '',
+  staffId: 's1',
+  at: serverTimestamp(),
+  ...over,
+})
+
+describe('fix wave rules (2026-12-05)', () => {
+  it('heartbeat: lastSeenAt must be the server time, never a future value (M-3)', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(updateDoc(doc(db, 'hotels/h1/devices/u1'), { lastSeenAt: Timestamp.fromMillis(Date.now() + 365 * 86400000) }))
+    await assertFails(updateDoc(doc(db, 'hotels/h1/devices/u1'), { lastSeenAt: 'tomorrow' }))
+    await assertSucceeds(updateDoc(doc(db, 'hotels/h1/devices/u1'), { lastSeenAt: serverTimestamp() }))
+  })
+
+  it('metrics: the doc id is tied to the day and the writing device; counters are ints (M-2)', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(setDoc(doc(db, 'hotels/h1/metrics/2026-12-02__owner1'), { day: '2026-12-02', deviceId: 'u1', checkIns: 1 }, { merge: true }))
+    await assertFails(setDoc(doc(db, 'hotels/h1/metrics/2026-12-01__u1'), { day: '2026-12-02', deviceId: 'u1', checkIns: 1 }, { merge: true }))
+    await assertFails(setDoc(doc(db, 'hotels/h1/metrics/2026-12-02__u1'), { day: '2026-12-02', deviceId: 'u1', checkIns: 1.5 }, { merge: true }))
+    await assertFails(setDoc(doc(db, 'hotels/h1/metrics/2026-12-02__u1'), { day: '2026-12-02', deviceId: 'u1', offlineMs: '9' }, { merge: true }))
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1/metrics/2026-12-02__u1'), { day: '2026-12-02', deviceId: 'u1', checkIns: 1, checkInMsTotal: 42000 }, { merge: true }))
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1/metrics/2026-12-02__u1'), { day: '2026-12-02', deviceId: 'u1', hotelNowOpens: 1 }, { merge: true }))
+    // Another device can never merge into u1's doc, even claiming its own deviceId.
+    const other = env.authenticatedContext('owner1').firestore()
+    await assertFails(setDoc(doc(other, 'hotels/h1/metrics/2026-12-02__u1'), { day: '2026-12-02', deviceId: 'owner1', checkIns: 99 }, { merge: true }))
+    await assertFails(deleteDoc(doc(db, 'hotels/h1/metrics/2026-12-02__u1')))
+  })
+
+  it('checklist: owner or founder device only, fixed keys, no delete (M-4)', async () => {
+    const recep = env.authenticatedContext('u1').firestore()
+    const owner = env.authenticatedContext('owner1').firestore()
+    const item = { done: true, staffId: 's1', at: serverTimestamp() }
+    await assertFails(setDoc(doc(recep, 'hotels/h1/checklist/exportTest'), item, { merge: true }))
+    await assertSucceeds(setDoc(doc(owner, 'hotels/h1/checklist/exportTest'), item, { merge: true }))
+    await assertSucceeds(setDoc(doc(owner, 'hotels/h1/checklist/exportTest'), { ...item, done: false }, { merge: true }))
+    await assertFails(setDoc(doc(owner, 'hotels/h1/checklist/cheatSheet'), { ...item, extra: 1 }))
+    await assertFails(setDoc(doc(owner, 'hotels/h1/checklist/cheatSheet'), { ...item, done: 'yes' }))
+    await assertFails(setDoc(doc(owner, 'hotels/h1/checklist/cheatSheet'), { ...item, at: Timestamp.fromMillis(1) }))
+    await assertFails(deleteDoc(doc(owner, 'hotels/h1/checklist/exportTest')))
+    await assertFails(deleteDoc(doc(recep, 'hotels/h1/checklist/exportTest')))
+    await assertSucceeds(getDoc(doc(recep, 'hotels/h1/checklist/exportTest')))
+  })
+
+  it('paperChecks: any enrolled device may create or update with valid fields, never delete (M-4)', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const ref = doc(db, 'hotels/h1/paperChecks/2026-12-02')
+    await assertSucceeds(setDoc(ref, paperCheck()))
+    await assertSucceeds(setDoc(ref, paperCheck({ paperGuests: 6, note: 'recounted' })))
+    await assertFails(setDoc(ref, paperCheck({ paperGuests: -1 })))
+    await assertFails(setDoc(ref, paperCheck({ paperCashKobo: 10.5 })))
+    await assertFails(setDoc(ref, paperCheck({ day: '2026-12-03' })))
+    await assertFails(setDoc(ref, paperCheck({ extra: 1 })))
+    await assertFails(setDoc(ref, paperCheck({ note: 'x'.repeat(501) })))
+    await assertFails(setDoc(ref, paperCheck({ at: Timestamp.fromMillis(1) })))
+    await assertFails(deleteDoc(ref))
+    await assertFails(deleteDoc(doc(env.authenticatedContext('owner1').firestore(), 'hotels/h1/paperChecks/2026-12-02')))
+    await assertFails(setDoc(doc(env.authenticatedContext('u2').firestore(), 'hotels/h1/paperChecks/2026-12-02'), paperCheck()))
+  })
+
+  it('practice hotels: no device may write devices or staff there (M-5)', async () => {
+    for (const uid of ['u1', 'owner1']) {
+      const db = env.authenticatedContext(uid).firestore()
+      await assertFails(setDoc(doc(db, 'hotels/h1__practice1/devices/victim'), { uid: 'victim', role: 'owner' }))
+      await assertFails(setDoc(doc(db, 'hotels/h1__practice1/staff/s9'), { name: 'x', role: 'owner' }))
+    }
+    // The real hotel's owner device can still manage real devices and staff.
+    const owner = env.authenticatedContext('owner1').firestore()
+    await assertSucceeds(setDoc(doc(owner, 'hotels/h1/staff/s9'), { name: 'x', role: 'reception' }))
+  })
+
+  it('practice hotels: a practice id of a practice id is never accessible (M-5)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'hotels/h1__practice1/devices/u1'), { uid: 'u1', role: 'owner' })
+    })
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(getDoc(doc(db, 'hotels/h1__practice1__practice1/rooms/p1')))
+    await assertFails(setDoc(doc(db, 'hotels/h1__practice1__practice1/rooms/p1'), { number: '1', status: 'vacant_clean' }))
+    // The ordinary practice hotel still works.
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1__practice1/rooms/p1'), { number: '1', status: 'vacant_clean' }))
+  })
+})
