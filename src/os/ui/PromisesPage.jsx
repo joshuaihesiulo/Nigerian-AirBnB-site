@@ -20,6 +20,9 @@ export function PromisesPage() {
   return (
     <section className="px-4 py-4" aria-labelledby="promises-title">
       <h1 id="promises-title" className="text-2xl font-semibold text-gray-900">{t('promises.title')}</h1>
+      <p role="note" className="mt-3 rounded-lg border border-gray-900 bg-gray-50 px-3 py-2 text-base font-medium text-gray-900 print:hidden">
+        {t('promises.draft')}
+      </p>
       <p className="mt-2 text-base text-gray-800">{t('promises.intro')}</p>
       <ol className="mt-4 list-decimal space-y-3 pl-6 text-lg text-gray-900">
         {PROMISE_KEYS.map((k) => (

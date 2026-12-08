@@ -17,8 +17,20 @@ describe('PromisesPage', () => {
   it('states the key promises in plain words', () => {
     render(<PromisesPage />)
     expect(screen.getByText(/The pilot is free/)).toBeInTheDocument()
-    expect(screen.getByText(/never charged/)).toBeInTheDocument()
+    expect(screen.getByText(/Cash you record is never charged/)).toBeInTheDocument()
     expect(screen.getByText(/90 days notice/)).toBeInTheDocument()
+  })
+
+  it('promises no fee mechanism that does not exist: no fee in the pilot, future fees agreed in writing', () => {
+    render(<PromisesPage />)
+    expect(screen.getByText(/There is no fee during the pilot/)).toBeInTheDocument()
+    expect(screen.getByText(/agreed with you in writing first/)).toBeInTheDocument()
+    expect(screen.queryByText(/A fee applies only to payments/)).toBeNull()
+  })
+
+  it('shows an on-screen draft warning until the fee wording is reviewed', () => {
+    render(<PromisesPage />)
+    expect(screen.getByRole('note')).toHaveTextContent(/waiting for legal review/)
   })
 
   it('Print calls window.print', () => {
