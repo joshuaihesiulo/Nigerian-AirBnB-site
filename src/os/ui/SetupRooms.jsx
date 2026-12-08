@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { addDoc, serverTimestamp, setDoc } from 'firebase/firestore'
-import { roomDoc, roomTypesCol } from '../firebase/refs'
+import { auth } from '../firebase/client'
+import { addRoom, addRoomType } from '../state/setupActions'
 import { useSession } from '../state/SessionContext'
 import { useRooms } from '../state/useRooms'
 import { useRoomTypes } from '../state/useRoomTypes'
 import { trackWrite } from '../state/useSyncStatus'
 import { isManagerRole } from '../domain/roles'
-import { formatNaira, nairaToKobo } from '../domain/money'
+import { formatNaira, parseNairaInput } from '../domain/money'
 import { t } from '../i18n/t'
 
 const field =
@@ -70,24 +70,17 @@ function TypeForm({ hotelId, staffId, types }) {
   function onSubmit(e) {
     e.preventDefault()
     const n = name.trim()
-    const r = Number(rate)
     const c = Number(capacity)
     if (!n) return fail(t('setup.err.typeName'))
     if (types.some((ty) => String(ty.name).trim().toLowerCase() === n.toLowerCase())) {
       return fail(t('setup.err.typeDuplicate', { name: n }))
     }
-    if (rate.trim() === '' || !Number.isFinite(r) || r < 0) return fail(t('setup.err.rate'))
+    // The shared parser: whole naira or up to two kobo digits, never exponents, hex or rounding.
+    const parsed = parseNairaInput(rate)
+    if (!parsed.ok) return fail(t('setup.err.rate'))
     if (!Number.isInteger(c) || c < 1) return fail(t('setup.err.capacity'))
     // Not awaited: offline the write is queued and the sync bar reports it.
-    start(
-      addDoc(roomTypesCol(hotelId), {
-        name: n,
-        rateKobo: nairaToKobo(r),
-        capacity: c,
-        createdAt: serverTimestamp(),
-        createdBy: staffId,
-      }),
-    )
+    start(addRoomType({ hotelId, staffId, deviceId: auth.currentUser?.uid }, { name: n, rateKobo: parsed.kobo, capacity: c }))
     setName('')
     setRate('')
   }
@@ -177,16 +170,7 @@ function RoomForm({ hotelId, staffId, types, rooms, ready }) {
     if (!types.some((ty) => ty.id === typeId)) return fail(t('setup.err.type'))
     // The upper-case room number is the doc id (as in the seed script), so two
     // devices adding the same room end up with one room, not two.
-    start(
-      setDoc(roomDoc(hotelId, num), {
-        number: num,
-        floor: fl,
-        typeId,
-        status: 'vacant_clean',
-        updatedAt: serverTimestamp(),
-        updatedBy: staffId,
-      }),
-    )
+    start(addRoom({ hotelId, staffId, deviceId: auth.currentUser?.uid }, { number: num, floor: fl, typeId }))
     setNumber('')
   }
 

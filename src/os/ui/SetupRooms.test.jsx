@@ -5,20 +5,15 @@ const h = vi.hoisted(() => ({
   session: null,
   rooms: { rooms: [], loading: false, fromCache: false },
   types: { types: [], loading: false },
-  setDoc: vi.fn(async () => {}),
-  addDoc: vi.fn(async () => {}),
+  addRoom: vi.fn(async () => {}),
+  addRoomType: vi.fn(async () => {}),
   tracked: [],
 }))
 
-vi.mock('../firebase/client', () => ({ db: {} }))
-vi.mock('../firebase/refs', () => ({
-  roomDoc: (hotelId, roomId) => ({ path: `hotels/${hotelId}/rooms/${roomId}` }),
-  roomTypesCol: (hotelId) => ({ path: `hotels/${hotelId}/roomTypes` }),
-}))
-vi.mock('firebase/firestore', () => ({
-  setDoc: (...a) => h.setDoc(...a),
-  addDoc: (...a) => h.addDoc(...a),
-  serverTimestamp: () => 'SERVER_TS',
+vi.mock('../firebase/client', () => ({ db: {}, auth: { currentUser: { uid: 'dev1' } } }))
+vi.mock('../state/setupActions', () => ({
+  addRoom: (...a) => h.addRoom(...a),
+  addRoomType: (...a) => h.addRoomType(...a),
 }))
 vi.mock('../state/useSyncStatus', () => ({
   trackWrite: (p) => {
@@ -43,10 +38,10 @@ function deferred() {
 }
 
 beforeEach(() => {
-  h.setDoc.mockReset()
-  h.setDoc.mockImplementation(async () => {})
-  h.addDoc.mockReset()
-  h.addDoc.mockImplementation(async () => {})
+  h.addRoom.mockReset()
+  h.addRoom.mockImplementation(async () => {})
+  h.addRoomType.mockReset()
+  h.addRoomType.mockImplementation(async () => {})
   h.tracked = []
   h.session = { hotelId: 'h1', staff: { id: 'mgr', name: 'Bo', role: 'manager' } }
   h.types = { types: [{ id: 'standard', name: 'Standard', rateKobo: 2500000, capacity: 2 }], loading: false }
@@ -84,7 +79,7 @@ describe('SetupRooms', () => {
       screen.getByText('Checking the rooms already saved for this hotel. Adding rooms needs the internet.'),
     ).toBeInTheDocument()
     fireEvent.submit(screen.getByRole('button', { name: 'Add room' }).closest('form'))
-    expect(h.setDoc).not.toHaveBeenCalled()
+    expect(h.addRoom).not.toHaveBeenCalled()
   })
 
   it('stays enabled through a brief drop to cache after the server answered', () => {
@@ -110,7 +105,7 @@ describe('SetupRooms', () => {
     fillRoom(' 101 ')
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Room 101 already exists.')
-    expect(h.setDoc).not.toHaveBeenCalled()
+    expect(h.addRoom).not.toHaveBeenCalled()
   })
 
   it('rejects a duplicate that differs only in case', () => {
@@ -119,16 +114,16 @@ describe('SetupRooms', () => {
     fillRoom('12a')
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Room 12A already exists.')
-    expect(h.setDoc).not.toHaveBeenCalled()
+    expect(h.addRoom).not.toHaveBeenCalled()
   })
 
   it('adds a new room with the number as its id', () => {
     render(<SetupRooms />)
     fillRoom('102')
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
-    expect(h.setDoc).toHaveBeenCalledWith(
-      { path: 'hotels/h1/rooms/102' },
-      { number: '102', floor: 1, typeId: 'standard', status: 'vacant_clean', updatedAt: 'SERVER_TS', updatedBy: 'mgr' },
+    expect(h.addRoom).toHaveBeenCalledWith(
+      { hotelId: 'h1', staffId: 'mgr', deviceId: 'dev1' },
+      { number: '102', floor: 1, typeId: 'standard' },
     )
   })
 
@@ -136,15 +131,12 @@ describe('SetupRooms', () => {
     render(<SetupRooms />)
     fillRoom('b-12a')
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
-    expect(h.setDoc).toHaveBeenCalledWith(
-      { path: 'hotels/h1/rooms/B-12A' },
-      expect.objectContaining({ number: 'B-12A' }),
-    )
+    expect(h.addRoom).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ number: 'B-12A' }))
   })
 
   it('says "Saved on this phone" until the server confirms, then the saved message', async () => {
     const d = deferred()
-    h.setDoc.mockImplementation(() => d.promise)
+    h.addRoom.mockImplementation(() => d.promise)
     render(<SetupRooms />)
     fillRoom('102')
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
@@ -158,7 +150,7 @@ describe('SetupRooms', () => {
 
   it('shows the save error if the server rejects the room', async () => {
     const d = deferred()
-    h.setDoc.mockImplementation(() => d.promise)
+    h.addRoom.mockImplementation(() => d.promise)
     render(<SetupRooms />)
     fillRoom('102')
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
@@ -169,15 +161,15 @@ describe('SetupRooms', () => {
 
   it('adds a room type with the rate in kobo, and confirms only after the server', async () => {
     const d = deferred()
-    h.addDoc.mockImplementation(() => d.promise)
+    h.addRoomType.mockImplementation(() => d.promise)
     render(<SetupRooms />)
     fill('Type name', 'Deluxe')
     fill('Rate per night (₦)', '40000')
     fill('Guests', '3')
     fireEvent.click(screen.getByRole('button', { name: 'Add room type' }))
-    expect(h.addDoc).toHaveBeenCalledWith(
-      { path: 'hotels/h1/roomTypes' },
-      { name: 'Deluxe', rateKobo: 4000000, capacity: 3, createdAt: 'SERVER_TS', createdBy: 'mgr' },
+    expect(h.addRoomType).toHaveBeenCalledWith(
+      { hotelId: 'h1', staffId: 'mgr', deviceId: 'dev1' },
+      { name: 'Deluxe', rateKobo: 4000000, capacity: 3 },
     )
     expect(h.tracked).toEqual([d.promise])
     expect(screen.queryByText('Added. It shows on the board now.')).toBeNull()
@@ -192,7 +184,17 @@ describe('SetupRooms', () => {
     fill('Guests', '2')
     fireEvent.click(screen.getByRole('button', { name: 'Add room type' }))
     expect(screen.getByRole('alert')).toHaveTextContent('A room type called standard already exists.')
-    expect(h.addDoc).not.toHaveBeenCalled()
+    expect(h.addRoomType).not.toHaveBeenCalled()
+  })
+
+  it.each(['1e3', '12.345', '0x10', 'abc'])('rejects the rate "%s" instead of guessing', (rate) => {
+    render(<SetupRooms />)
+    fill('Type name', 'Deluxe')
+    fill('Rate per night (₦)', rate)
+    fill('Guests', '3')
+    fireEvent.click(screen.getByRole('button', { name: 'Add room type' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a rate of 0 or more.')
+    expect(h.addRoomType).not.toHaveBeenCalled()
   })
 
   it('rejects an invalid rate inline', () => {
@@ -202,6 +204,6 @@ describe('SetupRooms', () => {
     fill('Guests', '3')
     fireEvent.click(screen.getByRole('button', { name: 'Add room type' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a rate of 0 or more.')
-    expect(h.addDoc).not.toHaveBeenCalled()
+    expect(h.addRoomType).not.toHaveBeenCalled()
   })
 })
