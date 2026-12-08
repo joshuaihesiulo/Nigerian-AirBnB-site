@@ -68,7 +68,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'hotels/h2/devices/u2'), { uid: 'u2', role: 'owner' })
     await setDoc(doc(db, 'hotels/h1/rooms/r1'), { number: '101', floor: 1, typeId: 'std', status: 'occupied' })
     await setDoc(doc(db, 'hotels/h2/rooms/r1'), { number: '201' })
-    await setDoc(doc(db, 'hotels/h1/ledger/l1'), { amountKobo: 100 })
+    await setDoc(doc(db, 'hotels/h1/ledger/l1'), { amountKobo: 100, bookingId: 'b1' })
     await setDoc(doc(db, 'hotels/h1/staff/s1'), { name: 'A' })
   })
 })
@@ -171,11 +171,12 @@ describe('firestore rules', () => {
     )
   })
 
-  it('lets an enrolled device create a new room', async () => {
-    const db = env.authenticatedContext('u1').firestore()
-    await assertSucceeds(
-      setDoc(doc(db, 'hotels/h1/rooms/102'), { number: '102', floor: 1, typeId: 'std', status: 'vacant_clean' }),
-    )
+  it('lets only an owner device create a new room', async () => {
+    const room = { number: '102', floor: 1, typeId: 'std', status: 'vacant_clean' }
+    const rec = env.authenticatedContext('u1').firestore()
+    await assertFails(setDoc(doc(rec, 'hotels/h1/rooms/102'), room))
+    const owner = env.authenticatedContext('owner1').firestore()
+    await assertSucceeds(setDoc(doc(owner, 'hotels/h1/rooms/102'), room))
   })
 
   it('denies room delete by reception, allows it by the owner', async () => {
@@ -254,9 +255,21 @@ describe('firestore rules', () => {
     await assertFails(addDoc(collection(anon, 'hotels/h1/rooms/r1/history'), { to: 'dirty' }))
   })
 
-  it('still lets an enrolled device write other hotel subcollections such as roomTypes', async () => {
-    const db = env.authenticatedContext('u1').firestore()
-    await assertSucceeds(setDoc(doc(db, 'hotels/h1/roomTypes/t1'), { name: 'Standard', rateKobo: 100, capacity: 2 }))
+  it('lets any device read room types but only an owner write them', async () => {
+    const type = { name: 'Standard', rateKobo: 100, capacity: 2 }
+    const rec = env.authenticatedContext('u1').firestore()
+    await assertFails(setDoc(doc(rec, 'hotels/h1/roomTypes/t1'), type))
+    const owner = env.authenticatedContext('owner1').firestore()
+    await assertSucceeds(setDoc(doc(owner, 'hotels/h1/roomTypes/t1'), type))
+    await assertSucceeds(getDoc(doc(rec, 'hotels/h1/roomTypes/t1')))
+  })
+
+  it('has no wildcard: an unlisted subcollection is denied, so no fake devices doc can be planted', async () => {
+    const rec = env.authenticatedContext('u1').firestore()
+    await assertFails(setDoc(doc(rec, 'hotels/h1/foo/x'), { a: 1 }))
+    await assertFails(setDoc(doc(rec, 'hotels/h1/foo/x/devices/y'), { uid: 'u1', role: 'owner' }))
+    const owner = env.authenticatedContext('owner1').firestore()
+    await assertFails(setDoc(doc(owner, 'hotels/h1/foo/x/devices/y'), { uid: 'owner1', role: 'owner' }))
   })
 
   it('denies everything outside hotels by default', async () => {
@@ -385,9 +398,30 @@ describe('bookings, guests and ledger rules', () => {
     await assertFails(addDoc(col, ledgerEntry({ deviceId: 'other' })))
     await assertFails(addDoc(col, ledgerEntry({ at: Timestamp.fromMillis(1) })))
     await assertSucceeds(addDoc(col, ledgerEntry()))
-    for (const kind of ['charge', 'discount', 'verification', 'reversal']) {
+    for (const kind of ['charge', 'discount']) {
       await assertSucceeds(addDoc(col, ledgerEntry({ kind })))
     }
+  })
+
+  it('ledger: positive amounts, known fields only, verification carries zero and a result', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const col = collection(db, 'hotels/h1/ledger')
+    await assertFails(addDoc(col, ledgerEntry({ amountKobo: 0 })))
+    await assertFails(addDoc(col, ledgerEntry({ surprise: true })))
+    const verify = { kind: 'verification', amountKobo: 0, targetId: 'l1', result: 'verified' }
+    await assertSucceeds(addDoc(col, ledgerEntry(verify)))
+    await assertFails(addDoc(col, ledgerEntry({ ...verify, amountKobo: 500 })))
+    await assertFails(addDoc(col, ledgerEntry({ ...verify, result: 'maybe' })))
+  })
+
+  it('ledger: a reversal or verification must point at an existing entry of the same booking', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    const col = collection(db, 'hotels/h1/ledger')
+    await assertSucceeds(addDoc(col, ledgerEntry({ kind: 'reversal', targetId: 'l1' })))
+    await assertFails(addDoc(col, ledgerEntry({ kind: 'reversal' })))
+    await assertFails(addDoc(col, ledgerEntry({ kind: 'reversal', targetId: 'nope' })))
+    await assertFails(addDoc(col, ledgerEntry({ kind: 'reversal', targetId: 'l1', bookingId: 'b2' })))
+    await assertFails(addDoc(col, ledgerEntry({ kind: 'verification', amountKobo: 0, targetId: 'nope', result: 'verified' })))
   })
 
   it('lets a device write guests (merge) but never delete them', async () => {
@@ -428,7 +462,8 @@ describe('audit, heartbeat, shifts, metrics and practice rules', () => {
     await assertFails(addDoc(col, auditEntry({ deviceId: 'other' })))
     await assertFails(addDoc(col, auditEntry({ extra: 1 })))
     await assertFails(addDoc(col, auditEntry({ at: Timestamp.fromMillis(1) })))
-    await assertFails(addDoc(col, auditEntry({ entity: 'guest' })))
+    await assertFails(addDoc(col, auditEntry({ entity: 'stranger' })))
+    await assertSucceeds(addDoc(col, auditEntry({ entity: 'guest' })))
     const ref = await addDoc(col, auditEntry())
     await assertFails(updateDoc(ref, { reason: 'x' }))
     await assertFails(deleteDoc(ref))

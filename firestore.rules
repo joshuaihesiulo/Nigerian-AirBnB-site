@@ -41,10 +41,29 @@ service cloud.firestore {
       // Posted money records are append-only.
       match /ledger/{entryId} {
         allow read: if deviceOk(hotelId);
+        // Verifications and reversals must point at an existing entry of the same booking, so a
+        // bad client cannot reverse or verify nothing, or another booking's money. Who may do it
+        // (manager PIN on a shared desk device) stays a client rule: the device role cannot tell.
+        function ledgerTargetOk(d) {
+          return !(d.kind in ['verification', 'reversal'])
+            || (d.targetId is string
+                && d.targetId.size() > 0
+                && exists(/databases/$(database)/documents/hotels/$(hotelId)/ledger/$(d.targetId))
+                && get(/databases/$(database)/documents/hotels/$(hotelId)/ledger/$(d.targetId)).data.bookingId == d.bookingId);
+        }
+
         allow create: if deviceOk(hotelId)
-          && request.resource.data.amountKobo is int
-          && request.resource.data.amountKobo >= 0
+          && request.resource.data.keys().hasOnly(['kind', 'bookingId', 'amountKobo', 'label', 'reason',
+               'chargeType', 'night', 'method', 'accountId', 'reference', 'targetId', 'result', 'approvedBy',
+               'staffId', 'deviceId', 'at', 'clientAt'])
           && request.resource.data.kind in ['charge', 'discount', 'payment', 'verification', 'reversal']
+          && request.resource.data.amountKobo is int
+          && (request.resource.data.kind == 'verification'
+                ? request.resource.data.amountKobo == 0
+                : request.resource.data.amountKobo > 0)
+          && (request.resource.data.kind != 'verification'
+                || request.resource.data.result in ['verified', 'rejected'])
+          && ledgerTargetOk(request.resource.data)
           && request.resource.data.deviceId == request.auth.uid
           && request.resource.data.at == request.time;
         allow update, delete: if false;
@@ -107,7 +126,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['action', 'entity', 'entityId', 'bookingId', 'roomId',
                'reason', 'summary', 'staffId', 'deviceId', 'at', 'clientAt'])
           && request.resource.data.action is string
-          && request.resource.data.entity in ['booking', 'room', 'ledger', 'settings', 'shift', 'checklist']
+          && request.resource.data.entity in ['booking', 'room', 'ledger', 'settings', 'shift', 'checklist', 'guest']
           && request.resource.data.deviceId == request.auth.uid
           && request.resource.data.at == request.time;
         allow update, delete: if false;
@@ -142,11 +161,11 @@ service cloud.firestore {
           && metricId == d.day + '__' + request.auth.uid
           && d.keys().hasOnly(['day', 'deviceId', 'checkIns', 'checkInMsTotal',
                'offlineMs', 'offlineSpells', 'hotelNowOpens'])
-          && d.get('checkIns', 0) is int
-          && d.get('checkInMsTotal', 0) is int
-          && d.get('offlineMs', 0) is int
-          && d.get('offlineSpells', 0) is int
-          && d.get('hotelNowOpens', 0) is int;
+          && d.get('checkIns', 0) is int && d.get('checkIns', 0) >= 0
+          && d.get('checkInMsTotal', 0) is int && d.get('checkInMsTotal', 0) >= 0
+          && d.get('offlineMs', 0) is int && d.get('offlineMs', 0) >= 0
+          && d.get('offlineSpells', 0) is int && d.get('offlineSpells', 0) >= 0
+          && d.get('hotelNowOpens', 0) is int && d.get('hotelNowOpens', 0) >= 0;
       }
 
       match /metrics/{metricId} {
@@ -195,8 +214,8 @@ service cloud.firestore {
       match /rooms/{roomId} {
         allow read: if deviceOk(hotelId);
         // A create rule only applies when the doc does not exist yet, so a setDoc
-        // over an existing room is judged by the update rule below.
-        allow create: if deviceOk(hotelId);
+        // over an existing room is judged by the update rule below. Only owners set rooms up.
+        allow create: if isAdmin(hotelId);
         // Staff may change a room's status, never its number, floor or type.
         allow update: if deviceOk(hotelId)
           && request.resource.data.diff(resource.data).affectedKeys()
@@ -221,14 +240,12 @@ service cloud.firestore {
         }
       }
 
-      // Everything else under the hotel. rooms is excluded so its history
-      // subcollection cannot be edited through this recursive wildcard.
-      match /{sub}/{docId=**} {
-        allow read, write: if deviceOk(hotelId)
-          && sub != 'ledger' && sub != 'devices' && sub != 'staff' && sub != 'rooms'
-          && sub != 'bookings' && sub != 'guests'
-          && sub != 'audit' && sub != 'shifts' && sub != 'metrics'
-          && sub != 'checklist' && sub != 'paperChecks';
+      // Room types and rates: any device reads, only owners write. There is deliberately no
+      // wildcard for other subcollections: one would let a reception device plant a fake
+      // "devices" doc that the collection-group session lookup would match after revocation.
+      match /roomTypes/{typeId} {
+        allow read: if deviceOk(hotelId);
+        allow write: if isAdmin(hotelId);
       }
     }
 
