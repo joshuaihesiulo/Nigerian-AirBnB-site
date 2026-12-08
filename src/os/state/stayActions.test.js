@@ -163,6 +163,18 @@ describe('createReservation and checkIn', () => {
     expect(opsAt(b, /\/ledger\//)).toHaveLength(0)
   })
 
+  it('a phone reservation records no consent: the guest has not seen the notice yet', async () => {
+    const input = { guest, source: 'phone', roomId: '102', roomTypeId: 'std', arrival: '2026-12-05', departure: '2026-12-07', rateKobo: 2500000 }
+    await createReservation(ctx, input)
+    const g = opsAt(h.batches[0], /\/guests\//)[0].data
+    expect(g).not.toHaveProperty('consentAt')
+    expect(g).not.toHaveProperty('consentVersion')
+    // Even a caller passing consent: true cannot stamp it for a guest who was not there.
+    h.batches = []
+    await createReservation(ctx, { ...input, consent: true })
+    expect(opsAt(h.batches[0], /\/guests\//)[0].data).not.toHaveProperty('consentAt')
+  })
+
   const reserved = { id: 'r1', status: 'reserved', roomId: '101', arrival: '2026-12-01', departure: '2026-12-03', rateKobo: 2500000 }
 
   it('checks a reservation in: status, event, charges, room occupied', async () => {
@@ -171,6 +183,18 @@ describe('createReservation and checkIn', () => {
     expect(opsAt(b, /\/bookings\/r1$/)[0].data.status).toBe('in_house')
     expect(opsAt(b, /\/ledger\//)).toHaveLength(2)
     expect(opsAt(b, /\/rooms\/101$/)[0].data.status).toBe('occupied')
+  })
+
+  it('check-in records the consent on the guest record, with the notice version', async () => {
+    await checkIn({ ...ctx, bookings: [{ ...reserved, guestId: 'p2348031234567' }] }, 'r1', { consent: true })
+    const g = opsAt(h.batches[0], /\/guests\/p2348031234567$/)[0]
+    expect(g.data).toMatchObject({ consentAt: 'SERVER_TS', consentVersion: 1 })
+    expect(g.opts).toEqual({ merge: true })
+  })
+
+  it('check-in without consent writes nothing', async () => {
+    await expect(checkIn({ ...ctx, bookings: [reserved] }, 'r1', { consent: false })).rejects.toMatchObject({ code: 'noConsent' })
+    expect(h.batches).toHaveLength(0)
   })
 
   it('rejects check-in before the arrival date', async () => {
@@ -210,11 +234,27 @@ describe('extend, move, check out, cancel', () => {
     const blocking = { ...ctx, settings: { ...ctx.settings, checkoutWithBalance: 'block' }, bookings: [inHouse] }
     await expect(checkOut(blocking, 'b1', { entries })).rejects.toMatchObject({ code: 'balanceDue' })
     expect(h.batches).toHaveLength(0)
+    h.docs['hotels/h1/rooms/101'] = { status: 'occupied' }
     await checkOut(blocking, 'b1', { entries, override: { managerId: 'mgr' } })
     await checkOut({ ...ctx, bookings: [inHouse] }, 'b1', { entries })
     expect(h.batches).toHaveLength(2)
     expect(opsAt(h.batches[1], /\/rooms\/101$/)[0].data.status).toBe('dirty')
     expect(opsAt(h.batches[1], /\/bookings\/b1$/)[0].data.status).toBe('checked_out')
+    // The override names who approved, in the audit entry as well as the event.
+    expect(opsAt(h.batches[0], /\/audit\//)[0].data.summary).toEqual({ overriddenBy: 'mgr' })
+  })
+
+  it('check-out leaves a room alone that staff changed meanwhile (out of order), and still checks out', async () => {
+    h.docs['hotels/h1/rooms/101'] = { status: 'out_of_order' }
+    await checkOut({ ...ctx, bookings: [inHouse] }, 'b1', { entries: [] })
+    expect(opsAt(h.batches[0], /\/bookings\/b1$/)[0].data.status).toBe('checked_out')
+    expect(opsAt(h.batches[0], /\/rooms\/101/)).toHaveLength(0)
+  })
+
+  it('refuses to extend an in-house stay into a room now out of order', async () => {
+    h.docs['hotels/h1/rooms/101'] = { status: 'out_of_order' }
+    await expect(extendStay({ ...ctx, bookings: [inHouse] }, 'b1', '2026-12-05')).rejects.toMatchObject({ code: 'roomNotReady' })
+    expect(h.batches).toHaveLength(0)
   })
 
   it('cancels and no-shows only from reserved, with a reason', async () => {

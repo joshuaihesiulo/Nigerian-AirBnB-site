@@ -55,22 +55,26 @@ function addCharges(batch, ctx, bookingId, nights, rateKobo) {
   }
 }
 
-function checkGuest(guest, consent) {
+function checkGuest(guest, consent, { consentRequired = true } = {}) {
   const guestId = guestIdFromPhone(guest?.phone)
   if (!guestId) throw new StayError('badPhone')
-  if (!consent) throw new StayError('noConsent')
+  if (consentRequired && !consent) throw new StayError('noConsent')
   return guestId
 }
 
-function setGuest(batch, ctx, guestId, guest) {
+/**
+ * Save the guest. consentAt is stamped only when the guest has actually been shown the notice
+ * and agreed (walk-in, check-in). A reservation made by phone records no consent: it is taken
+ * at the desk on arrival.
+ */
+function setGuest(batch, ctx, guestId, guest, { withConsent = true } = {}) {
   batch.set(
     guestDoc(ctx.hotelId, guestId),
     {
       name: String(guest.name ?? '').trim(),
       phone: normalisePhone(guest.phone),
       fields: guest.fields ?? {},
-      consentAt: serverTimestamp(),
-      consentVersion: 1,
+      ...(withConsent ? { consentAt: serverTimestamp(), consentVersion: 1 } : {}),
       updatedAt: serverTimestamp(),
       updatedBy: ctx.staffId,
     },
@@ -147,10 +151,11 @@ export async function createReservation(ctx, input) {
   const bookings = await loadBookings(ctx)
   if (!isRoomFree(bookings, input.roomId, input.arrival, input.departure)) throw new StayError('roomNotFree')
   await checkRate(ctx, input.roomTypeId, input.rateKobo, input.rateReason)
-  const guestId = checkGuest(input.guest, input.consent ?? true)
+  // No consent here: the guest has not seen the notice yet. checkIn records it.
+  const guestId = checkGuest(input.guest, null, { consentRequired: false })
 
   const batch = writeBatch(db)
-  setGuest(batch, ctx, guestId, input.guest)
+  setGuest(batch, ctx, guestId, input.guest, { withConsent: false })
   const ref = await nextRef(ctx.hotelId)
   const head = newDoc(bookingsCol(ctx.hotelId))
   batch.set(head, headFor(ctx, ref, guestId, input.guest, input, input.arrival, 'reserved', input.source))
@@ -172,6 +177,14 @@ export async function checkIn(ctx, bookingId, { consent } = {}) {
 
   const batch = writeBatch(db)
   batch.update(bookingDoc(ctx.hotelId, bookingId), { status: 'in_house', updatedAt: serverTimestamp(), updatedBy: ctx.staffId })
+  // The guest has now seen the notice at the desk: record the consent on their record.
+  if (b.guestId) {
+    batch.set(
+      guestDoc(ctx.hotelId, b.guestId),
+      { consentAt: serverTimestamp(), consentVersion: 1, updatedAt: serverTimestamp(), updatedBy: ctx.staffId },
+      { merge: true },
+    )
+  }
   addEvent(batch, ctx, bookingId, 'checked_in', { arrival: today })
   audit(batch, ctx, 'checked_in', bookingId, { roomId: b.roomId })
   addCharges(batch, ctx, bookingId, eachNight(b.arrival, b.departure), b.rateKobo)
@@ -189,6 +202,10 @@ export async function extendStay(ctx, bookingId, newDeparture) {
   if (b.status !== 'in_house' && b.status !== 'reserved') throw new StayError('badTransition')
   if (!newDeparture || newDeparture <= b.departure) throw new StayError('badDates')
   if (!isRoomFree(bookings, b.roomId, b.departure, newDeparture, bookingId)) throw new StayError('roomNotFree')
+  // Never extend a guest into a room staff have since taken out of order (null = unknown, never blocks).
+  if (b.status === 'in_house' && (await roomStatusOf(ctx, b.roomId)) === 'out_of_order') {
+    throw new StayError('roomNotReady')
+  }
 
   const batch = writeBatch(db)
   batch.update(bookingDoc(ctx.hotelId, bookingId), { departure: newDeparture, updatedAt: serverTimestamp(), updatedBy: ctx.staffId })
@@ -241,11 +258,19 @@ export async function checkOut(ctx, bookingId, { override, entries } = {}) {
   const batch = writeBatch(db)
   batch.update(bookingDoc(ctx.hotelId, bookingId), { status: 'checked_out', updatedAt: serverTimestamp(), updatedBy: ctx.staffId })
   addEvent(batch, ctx, bookingId, 'checked_out', { balanceKobo, overriddenBy: override?.managerId ?? null })
-  audit(batch, ctx, 'checked_out', bookingId, { roomId: b.roomId })
-  addRoomStatusOps(batch, {
-    hotelId: ctx.hotelId, roomId: b.roomId, from: 'occupied', to: 'dirty',
-    staffId: ctx.staffId, deviceId: ctx.deviceId,
+  audit(batch, ctx, 'checked_out', bookingId, {
+    roomId: b.roomId,
+    ...(override?.managerId ? { summary: { overriddenBy: override.managerId } } : {}),
   })
+  // Only turn the room dirty when it really is occupied (or unknown, offline). If staff changed it
+  // meanwhile (out of order, already dirty), leave it: the history must not claim a false "from".
+  const roomStatus = await roomStatusOf(ctx, b.roomId)
+  if (roomStatus === null || roomStatus === 'occupied') {
+    addRoomStatusOps(batch, {
+      hotelId: ctx.hotelId, roomId: b.roomId, from: 'occupied', to: 'dirty',
+      staffId: ctx.staffId, deviceId: ctx.deviceId,
+    })
+  }
   return finish(batch, bookingId)
 }
 
