@@ -206,6 +206,10 @@ describe('exportFiles', () => {
     expect(rows.find((r) => r.id === 'p1').amount_naira).toBe('10000')
   })
 
+  it('rooms.csv keeps floor and room type, so the export is a full backup of the room setup', () => {
+    expect(lines(byName(run())['rooms.csv'])[0]).toBe('id,number,floor,typeId,status,updatedBy')
+  })
+
   it('guests.csv has id, name, phone, consentAt then the registration keys without repeats', () => {
     expect(lines(byName(run())['guests.csv'])[0]).toBe(
       'id,name,phone,consentAt,address,stateOfOrigin,nextOfKin,purpose',

@@ -253,7 +253,7 @@ export function exportFiles({ hotel, settings, rooms = [], bookings = [], guests
 
   return [
     { name: 'README.txt', content: readme },
-    { name: 'rooms.csv', content: toCsv(rooms, ['id', 'number', 'status']) },
+    { name: 'rooms.csv', content: toCsv(rooms, ['id', 'number', 'floor', 'typeId', 'status', 'updatedBy']) },
     { name: 'guests.csv', content: toCsv(guestRows, guestCols) },
     {
       name: 'bookings.csv',
