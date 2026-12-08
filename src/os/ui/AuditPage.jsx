@@ -54,6 +54,10 @@ export function AuditPage() {
     if (s && Number.isInteger(s.amountKobo)) {
       parts.push(`${formatNaira(s.amountKobo)}${s.method ? ' ' + label('audit.method.', s.method) : ''}`)
     }
+    // Who approved an override is self-asserted (the PIN is checked on the device), so show it.
+    const approver = s && (s.approvedBy ?? s.overriddenBy)
+    if (approver) parts.push(t('audit.approvedBy', { staff: approver }))
+    if (s && typeof s.changed === 'string' && s.changed) parts.push(t('audit.changed', { fields: s.changed }))
     return parts.join(' · ')
   }
 

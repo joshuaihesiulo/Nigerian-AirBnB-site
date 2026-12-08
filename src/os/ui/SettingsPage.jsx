@@ -45,7 +45,7 @@ function SettingsForm({ hotelId, settings, canEdit, staffId }) {
       allowCheckInWithBalance: checkInBalance,
       checkoutWithBalance: checkoutBlock ? 'block' : 'warn',
       discountPinThresholdKobo: parsed.kobo,
-    }, { staffId, deviceId: auth.currentUser?.uid })
+    }, { staffId, deviceId: auth.currentUser?.uid }, settings)
     setNotice(t('settings.queued'))
     committed.then(
       () => setNotice(t('settings.saved')),

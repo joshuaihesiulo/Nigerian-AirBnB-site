@@ -43,7 +43,10 @@ export async function postDiscount(ctx, bookingId, { amountKobo, reason, approve
   if (amountKobo > limit && !approvedBy) throw new StayError('approvalRequired')
   return post(ctx, {
     kind: 'discount', bookingId, amountKobo, label: 'Discount', reason: text(reason), approvedBy: approvedBy ?? null,
-  }, { action: 'discount_posted', reason: text(reason), summary: { amountKobo } })
+  }, {
+    action: 'discount_posted', reason: text(reason),
+    summary: approvedBy ? { amountKobo, approvedBy } : { amountKobo },
+  })
 }
 
 export async function recordPayment(ctx, bookingId, { method, amountKobo, accountId, reference, note }) {
