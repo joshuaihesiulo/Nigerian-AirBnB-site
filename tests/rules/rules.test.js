@@ -607,3 +607,37 @@ describe('fix wave rules (2026-12-05)', () => {
     await assertSucceeds(setDoc(doc(db, 'hotels/h1__practice1/rooms/p1'), { number: '1', status: 'vacant_clean' }))
   })
 })
+
+describe('onboarding rules (Plan 6)', () => {
+  it('staff: an owner device creates a staff doc and flips active; a reception device cannot', async () => {
+    const owner = env.authenticatedContext('owner1').firestore()
+    const rec = env.authenticatedContext('u1').firestore()
+    const staff = { name: 'Bola', role: 'manager', active: true, salt: 'ab', pinHash: 'cd' }
+    await assertSucceeds(setDoc(doc(owner, 'hotels/h1/staff/s5'), staff))
+    await assertSucceeds(updateDoc(doc(owner, 'hotels/h1/staff/s5'), { active: false }))
+    await assertSucceeds(updateDoc(doc(owner, 'hotels/h1/staff/s5'), { active: true }))
+    await assertFails(updateDoc(doc(rec, 'hotels/h1/staff/s5'), { active: false }))
+    await assertFails(setDoc(doc(rec, 'hotels/h1/staff/s6'), staff))
+  })
+
+  it('rooms: a set() over an existing room changing only status is accepted (KNOWN: any enrolled device can do it, so the import screen must check the live room list first)', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertSucceeds(setDoc(doc(db, 'hotels/h1/rooms/r1'), {
+      number: '101', floor: 1, typeId: 'std', status: 'vacant_clean', updatedAt: serverTimestamp(), updatedBy: 's1',
+    }))
+  })
+
+  it('rooms: a set() over an existing room with a changed floor is refused', async () => {
+    const db = env.authenticatedContext('u1').firestore()
+    await assertFails(setDoc(doc(db, 'hotels/h1/rooms/r1'), {
+      number: '101', floor: 9, typeId: 'std', status: 'vacant_clean', updatedAt: serverTimestamp(), updatedBy: 's1',
+    }))
+  })
+
+  it('audit: a rooms_imported entry with entity room and an import id is accepted', async () => {
+    const db = env.authenticatedContext('owner1').firestore()
+    const entry = auditEntry({ action: 'rooms_imported', entity: 'room', entityId: 'imp1', deviceId: 'owner1', summary: { rooms: 2, types: 0 } })
+    delete entry.bookingId
+    await assertSucceeds(addDoc(collection(db, 'hotels/h1/audit'), entry))
+  })
+})
