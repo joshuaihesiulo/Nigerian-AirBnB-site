@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  parseCsv, validateRoomRows, validateReservationRows, MAX_IMPORT_ROWS,
+  parseCsv, validateRoomRows, validateReservationRows, MAX_IMPORT_ROWS, MAX_IMPORT_CHARS, MAX_GUEST_NAME,
 } from './importCsv'
 import { toCsv } from './exportData'
 
@@ -215,5 +215,42 @@ describe('validateReservationRows', () => {
     const rows = [rhead]
     for (let i = 0; i < MAX_IMPORT_ROWS + 1; i++) rows.push(['A', '08012345678', '101', '2026-12-20', '2026-12-21'])
     expect(validateReservationRows(rows, ropts()).errors[0].key).toBe('import.err.tooManyRows')
+  })
+})
+
+describe('hardening', () => {
+  it('an unterminated quote is one explicit whole-file error naming the line it started on', () => {
+    const rows = parseCsv('number,floor,type,rate\n101,1,"Standard,\n102,1,Standard,\n')
+    const r = validateRoomRows(rows, opts())
+    expect(r.valid).toEqual([])
+    expect(r.errors).toEqual([{ line: 2, key: 'import.err.unterminatedQuote' }])
+    const res = validateReservationRows(parseCsv('guest_name,phone,room,arrival,departure\n"Ada,0801,101,2026-12-20,2026-12-21'), ropts())
+    expect(res.valid).toEqual([])
+    expect(res.errors[0]).toMatchObject({ line: 2, key: 'import.err.unterminatedQuote' })
+  })
+  it('a balanced file has no unterminated flag', () => {
+    expect(parseCsv('a,b\n"x",y').unterminatedLine).toBeUndefined()
+  })
+  it('reservation rows with extra non-empty columns are rejected like room rows', () => {
+    const r = validateReservationRows(
+      [rhead, ['A', '08012345678', '101', '2026-12-20', '2026-12-21', 'junk'], ['B', '08022222222', '102', '2026-12-20', '2026-12-21', '']],
+      ropts(),
+    )
+    expect(r.errors).toEqual([{ line: 2, key: 'import.err.extraColumns' }])
+    expect(r.valid.map((v) => v.line)).toEqual([3])
+  })
+  it('rejects a guest name over the limit but accepts one at the limit', () => {
+    const r = validateReservationRows(
+      [rhead,
+        ['A'.repeat(MAX_GUEST_NAME + 1), '08012345678', '101', '2026-12-20', '2026-12-21'],
+        ['A'.repeat(MAX_GUEST_NAME), '08022222222', '102', '2026-12-20', '2026-12-21']],
+      ropts(),
+    )
+    expect(r.errors).toEqual([{ line: 2, key: 'import.err.nameLong', params: { max: MAX_GUEST_NAME } }])
+    expect(r.valid.map((v) => v.line)).toEqual([3])
+  })
+  it('exports a 1 MB character cap and the 80 character name cap', () => {
+    expect(MAX_IMPORT_CHARS).toBe(1024 * 1024)
+    expect(MAX_GUEST_NAME).toBe(80)
   })
 })

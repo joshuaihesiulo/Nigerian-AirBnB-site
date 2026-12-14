@@ -4,6 +4,8 @@ import { normalisePhone } from './guest'
 import { overlaps, ACTIVE_STATUSES } from './stay'
 
 export const MAX_IMPORT_ROWS = 500
+export const MAX_IMPORT_CHARS = 1024 * 1024
+export const MAX_GUEST_NAME = 80
 const ROOM_NUMBER = /^[A-Za-z0-9-]{1,10}$/
 
 /**
@@ -21,6 +23,7 @@ export function parseCsv(text) {
   let line = 1
   let rowLine = 1
   let wasQuoted = false
+  let quoteLine = 0
 
   const endRow = () => {
     row.push(cell)
@@ -49,6 +52,7 @@ export function parseCsv(text) {
     } else if (ch === '"' && cell === '') {
       inQuotes = true
       wasQuoted = true
+      quoteLine = line
     } else if (ch === ',') {
       row.push(cell)
       cell = ''
@@ -61,6 +65,8 @@ export function parseCsv(text) {
   }
   if (cell !== '' || row.length > 0 || wasQuoted) endRow()
   Object.defineProperty(rows, 'lines', { value: lines, enumerable: false })
+  // A quote that never closes would swallow the rest of the file into one cell: say so, do not guess.
+  if (inQuotes) Object.defineProperty(rows, 'unterminatedLine', { value: quoteLine, enumerable: false })
   return rows
 }
 
@@ -82,6 +88,7 @@ function indexHeader(rows, required, aliases = {}) {
 }
 
 const headerError = (missing) => ({ line: 1, key: 'import.err.header', params: { missing: missing.join(', ') } })
+const unterminated = (rows) => ({ line: rows.unterminatedLine, key: 'import.err.unterminatedQuote' })
 const tooMany = () => ({ line: 0, key: 'import.err.tooManyRows', params: { max: MAX_IMPORT_ROWS } })
 
 function validDate(s) {
@@ -95,6 +102,7 @@ export function validateRoomRows(rows, { existingRoomNumbers = [], existingTypes
   const valid = []
   const errors = []
   if (!rows?.length) return { valid, errors: [headerError(['number', 'floor', 'type'])] }
+  if (rows.unterminatedLine) return { valid, errors: [unterminated(rows)] }
   const { idx, missing } = indexHeader(rows, ['number', 'floor', 'type'], { type: ['typeid', 'type_id'] })
   if (missing.length) return { valid, errors: [headerError(missing)] }
   if (rows.length - 1 > MAX_IMPORT_ROWS) return { valid, errors: [tooMany()] }
@@ -162,6 +170,7 @@ export function validateReservationRows(rows, { rooms = [], roomTypes = [], exis
   const conflicts = []
   const errors = []
   if (!rows?.length) return { valid, conflicts, errors: [headerError(['guest_name', 'phone', 'room', 'arrival', 'departure'])] }
+  if (rows.unterminatedLine) return { valid, conflicts, errors: [unterminated(rows)] }
   const { idx, missing } = indexHeader(rows, ['guest_name', 'phone', 'room', 'arrival', 'departure'])
   if (missing.length) return { valid, conflicts, errors: [headerError(missing)] }
   if (rows.length - 1 > MAX_IMPORT_ROWS) return { valid, conflicts, errors: [tooMany()] }
@@ -174,8 +183,11 @@ export function validateReservationRows(rows, { rooms = [], roomTypes = [], exis
     const row = rows[i]
     const line = lineOf(rows, i)
     const err = (key, params) => errors.push({ line, key, ...(params ? { params } : {}) })
+    const headWidth = rows[0].length
+    if (row.length > headWidth && row.slice(headWidth).some((c) => String(c).trim())) { err('import.err.extraColumns'); continue }
     const name = cellAt(row, idx.guest_name)
     if (!name) { err('import.err.name'); continue }
+    if (name.length > MAX_GUEST_NAME) { err('import.err.nameLong', { max: MAX_GUEST_NAME }); continue }
     const phone = normalisePhone(cellAt(row, idx.phone))
     if (!phone) { err('import.err.phone'); continue }
     const room = byNumber.get(cellAt(row, idx.room).toUpperCase())
