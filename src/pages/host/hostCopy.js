@@ -13,17 +13,17 @@ export const COPY = {
       'One screen called Hotel Now shows what needs your attention. Everything on it comes from what your own staff recorded, nothing is guessed.',
     sketchLabel: 'Layout sketch of the Hotel Now screen. Labels only, no real data.',
     items: [
-      'Rooms awaiting inspection',
-      'Bank transfers waiting to be verified',
-      'Cash differences at shift close',
-      'Guests due to check out today',
+      'Rooms that are still dirty',
+      'Payments waiting for a check',
+      'Guests leaving today',
+      'Double bookings to sort out',
     ],
   },
   money: {
     title: 'Money you can trust',
     intro: 'Every naira is traceable to a person and a moment.',
     items: [
-      'A payment is only reported until a manager verifies it.',
+      'A payment stays reported, not confirmed, until someone verifies it.',
       'Every action leaves an audit entry you can read later.',
       'Recorded money is never edited or deleted. A mistake is fixed by a reversal that stays visible.',
     ],
@@ -46,7 +46,7 @@ export const COPY = {
       'Only devices you have enrolled can open your hotel.',
       'The screen locks itself when it sits idle.',
       'Guest consent is recorded at check-in.',
-      'You can export your own data whenever you want it.',
+      'The owner or a manager can export your hotel data.',
     ],
   },
   days: {
