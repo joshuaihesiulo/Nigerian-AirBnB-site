@@ -80,7 +80,28 @@ describe('historyDays', () => {
   })
 })
 
+describe('historyDays staleness', () => {
+  it('is 0 when no stay touches the last 14 days, even with older history', () => {
+    expect(historyDays([stay('a', 'r0', '2026-09-01', '2026-09-05')], TODAY)).toBe(0)
+  })
+
+  it('counts from the first stay when one is recent', () => {
+    const b = [stay('a', 'r0', '2026-09-01', '2026-09-05'), stay('b', 'r0', '2026-12-10', '2026-12-12')]
+    expect(historyDays(b, TODAY)).toBe(104)
+  })
+})
+
 describe('revenueByDay', () => {
+  it('counts a disputed payment with reported money, not verified', () => {
+    const entries = [
+      pay('d', '2026-12-13', 300),
+      { id: 'v1', kind: 'verification', targetId: 'd', result: 'verified', clientAt: at('2026-12-13') },
+      { id: 'v2', kind: 'verification', targetId: 'd', result: 'rejected', clientAt: at('2026-12-13') },
+    ]
+    const day = revenueByDay(entries, { today: TODAY }).find((r) => r.date === '2026-12-13')
+    expect(day).toEqual({ date: '2026-12-13', verifiedKobo: 0, reportedKobo: 300 })
+  })
+
   it('returns 14 zero days for an empty ledger, oldest first', () => {
     const out = revenueByDay([], { today: TODAY })
     expect(out).toHaveLength(14)
@@ -155,8 +176,16 @@ describe('weekdayPattern', () => {
     })
   })
 
+  it('is flat, not a silent pick, when the busiest weekday is tied', () => {
+    expect(weekdayPattern(week([90, 50, 60, 50, 90, 70, 20]), { historyDays: 28 })).toEqual({ kind: 'flat' })
+  })
+
+  it('is flat when the quietest weekday is tied', () => {
+    expect(weekdayPattern(week([20, 50, 60, 20, 90, 70, 40]), { historyDays: 28 })).toEqual({ kind: 'flat' })
+  })
+
   it('treats a gap of exactly 10 as a pattern', () => {
-    expect(weekdayPattern(week([50, 50, 50, 50, 60, 50, 50]), { historyDays: 28 }).kind).toBe('pattern')
+    expect(weekdayPattern(week([50, 52, 54, 56, 60, 58, 55]), { historyDays: 28 }).kind).toBe('pattern')
   })
 })
 

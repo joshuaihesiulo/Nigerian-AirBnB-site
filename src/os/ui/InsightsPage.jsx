@@ -7,6 +7,7 @@ import { useBookings } from '../state/useBookings'
 import { useLedger } from '../state/useLedger'
 import { useAudit } from '../state/useAudit'
 import { useNow } from '../state/useNow'
+import { useSyncStatus } from '../state/useSyncStatus'
 import { isManagerRole } from '../domain/roles'
 import { addDays, lagosToday, lagosDayStartMs } from '../domain/dates'
 import { formatNaira } from '../domain/money'
@@ -26,6 +27,7 @@ function useStaffNames(hotelId) {
     let live = true
     getDocs(staffCol(hotelId))
       .then((snap) => {
+        // Keep only id and name; the rest of the staff documents is never held in state.
         if (live) setNames(Object.fromEntries(snap.docs.map((d) => [d.id, d.data().name ?? d.id])))
       })
       .catch(() => {})
@@ -43,10 +45,13 @@ function InsightsBody({ hotelId }) {
   const sinceMs = useMemo(() => lagosDayStartMs(addDays(today, -14)), [today])
   const auditSince = useMemo(() => lagosDayStartMs(addDays(today, -6)), [today])
   const { rooms, loading: roomsLoading } = useRooms(hotelId)
-  const { bookings, loading: bookingsLoading } = useBookings(hotelId)
-  const { entries, loading: ledgerLoading } = useLedger(hotelId, { sinceMs })
-  const { entries: audit, loading: auditLoading } = useAudit(hotelId, { sinceMs: auditSince })
+  const { bookings, loading: bookingsLoading, error: bookingsError } = useBookings(hotelId)
+  const { entries, loading: ledgerLoading, error: ledgerError } = useLedger(hotelId, { sinceMs })
+  const { entries: audit, loading: auditLoading, error: auditError } = useAudit(hotelId, { sinceMs: auditSince })
   const names = useStaffNames(hotelId)
+  const sync = useSyncStatus()
+  // useRooms exposes no error field, so a rooms failure cannot be shown here.
+  const failed = !!(bookingsError || ledgerError || auditError)
   const loading = roomsLoading || bookingsLoading || ledgerLoading || auditLoading
 
   const money = useMemo(() => revenueByDay(entries, { today, days: 14 }), [entries, today])
@@ -56,7 +61,9 @@ function InsightsBody({ hotelId }) {
   const pattern = useMemo(() => weekdayPattern(occupancy, { historyDays: history }), [occupancy, history])
   const staff = useMemo(() => staffActivity(audit, { today, staffNames: names }), [audit, today, names])
 
-  if (loading) return <p className="mt-4 text-base text-gray-800">{t('insights.loading')}</p>
+  if (loading) return <p role="status" className="mt-4 text-base text-gray-800">{t('insights.loading')}</p>
+  // An error is never shown as an empty hotel.
+  if (failed) return <p role="alert" className="mt-4 text-base font-medium text-gray-900">{t('insights.loadError')}</p>
 
   const maxKobo = Math.max(1, ...money.map((r) => r.verifiedKobo + r.reportedKobo))
   const anyMoney = money.some((r) => r.verifiedKobo > 0 || r.reportedKobo > 0)
@@ -65,6 +72,7 @@ function InsightsBody({ hotelId }) {
 
   return (
     <div className="mt-4 space-y-8">
+      {sync.offline === true && <p role="status" className="text-sm font-medium text-gray-900">{t('os.offlineCaveat')}</p>}
       <section aria-labelledby="ins-money">
         <h2 id="ins-money" className="text-lg font-semibold text-gray-900">{t('insights.money')}</h2>
         {!anyMoney ? (
@@ -93,10 +101,7 @@ function InsightsBody({ hotelId }) {
             ? t('insights.compareNone')
             : compare.changePercent === null
               ? t('insights.compareNoBase', { today: formatNaira(compare.todayKobo) })
-              : t(
-                compare.changePercent > 0 ? 'insights.compareUp' : compare.changePercent < 0 ? 'insights.compareDown' : 'insights.compareSame',
-                { today: formatNaira(compare.todayKobo), lastWeek: formatNaira(compare.lastWeekKobo), percent: Math.abs(compare.changePercent) },
-              )}
+              : t('insights.compareFull', { today: formatNaira(compare.todayKobo), lastWeek: formatNaira(compare.lastWeekKobo) })}
         </p>
       </section>
 

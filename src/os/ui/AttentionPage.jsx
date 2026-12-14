@@ -6,14 +6,16 @@ import { useBookings } from '../state/useBookings'
 import { useLedger } from '../state/useLedger'
 import { useAudit } from '../state/useAudit'
 import { useNow } from '../state/useNow'
+import { useSyncStatus } from '../state/useSyncStatus'
 import { isManagerRole } from '../domain/roles'
 import { attentionItems } from '../domain/attention'
 import { addDays, lagosToday, lagosDayStartMs } from '../domain/dates'
 import { formatNaira } from '../domain/money'
 import { t } from '../i18n/t'
 
+const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 const GROUPS = ['financial', 'reservation', 'housekeeping', 'maintenance', 'staff']
-const link = 'font-medium text-gray-900 underline underline-offset-2'
+const link = 'inline-flex min-h-11 items-center font-medium text-gray-900 underline underline-offset-2'
 
 function itemText(item, { refById, numberById }) {
   const p = item.params
@@ -26,6 +28,7 @@ function itemText(item, { refById, numberById }) {
     ref: p.ref ?? (p.bookingId ? (refById.get(p.bookingId) ?? p.bookingId) : '-'),
     room: numberById.get(p.roomId) ?? p.roomId ?? '-',
     number: p.number,
+    departure: p.departure ? dayFmt.format(new Date(`${p.departure}T00:00:00Z`)) : '-',
   })
 }
 
@@ -36,9 +39,12 @@ function AttentionBody({ hotelId }) {
   // Start of yesterday is always at or before 24 hours ago.
   const auditSince = useMemo(() => lagosDayStartMs(addDays(today, -1)), [today])
   const { rooms, loading: roomsLoading } = useRooms(hotelId)
-  const { bookings, loading: bookingsLoading } = useBookings(hotelId)
-  const { entries, loading: ledgerLoading } = useLedger(hotelId, { sinceMs: ledgerSince })
-  const { entries: auditEntries, loading: auditLoading } = useAudit(hotelId, { sinceMs: auditSince })
+  const { bookings, loading: bookingsLoading, error: bookingsError } = useBookings(hotelId)
+  const { entries, loading: ledgerLoading, error: ledgerError } = useLedger(hotelId, { sinceMs: ledgerSince })
+  const { entries: auditEntries, loading: auditLoading, error: auditError } = useAudit(hotelId, { sinceMs: auditSince })
+  const sync = useSyncStatus()
+  // useRooms exposes no error field, so a rooms failure cannot be shown here.
+  const failed = !!(bookingsError || ledgerError || auditError)
   const loading = roomsLoading || bookingsLoading || ledgerLoading || auditLoading
 
   const items = useMemo(
@@ -48,11 +54,28 @@ function AttentionBody({ hotelId }) {
   const refById = useMemo(() => new Map(bookings.map((b) => [b.id, b.ref ?? b.id])), [bookings])
   const numberById = useMemo(() => new Map(rooms.map((r) => [r.id, r.number ?? r.id])), [rooms])
 
-  if (loading) return <p className="mt-4 text-base text-gray-800">{t('attention.loading')}</p>
-  if (items.length === 0) return <p className="mt-4 text-base font-medium text-gray-900">{t('attention.allClear')}</p>
+  if (loading) return <p role="status" className="mt-4 text-base text-gray-800">{t('attention.loading')}</p>
+
+  const notes = (
+    <>
+      {failed && <p role="alert" className="mt-4 text-base font-medium text-gray-900">{t('attention.loadError')}</p>}
+      {sync.offline === true && <p role="status" className="mt-2 text-sm font-medium text-gray-900">{t('os.offlineCaveat')}</p>}
+    </>
+  )
+  // An error or an offline gap is never reported as all clear.
+  if (items.length === 0) {
+    return (
+      <div>
+        {notes}
+        {!failed && <p className="mt-4 text-base font-medium text-gray-900">{t('attention.allClear')}</p>}
+        <p className="mt-4 text-xs text-gray-700">{t('attention.olderNote')}</p>
+      </div>
+    )
+  }
 
   return (
-    <div className="mt-4 space-y-6">
+    <div className="space-y-6">
+      {notes}
       {GROUPS.filter((g) => items.some((i) => i.group === g)).map((g) => (
         <section key={g} aria-labelledby={`att-${g}`}>
           <h2 id={`att-${g}`} className="text-lg font-semibold text-gray-900">{t(`attention.group.${g}`)}</h2>
@@ -68,6 +91,7 @@ function AttentionBody({ hotelId }) {
           </ul>
         </section>
       ))}
+      <p className="text-xs text-gray-700">{t('attention.olderNote')}</p>
     </div>
   )
 }

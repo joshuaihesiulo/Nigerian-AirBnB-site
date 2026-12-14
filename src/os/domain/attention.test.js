@@ -81,6 +81,20 @@ describe('attentionItems', () => {
     expect(items[0].params.amountKobo).toBe(5000)
   })
 
+  it('puts items with an unknown start time last without breaking the order', () => {
+    const items = run({
+      rooms: [room('7', 'out_of_order', null), room('8', 'out_of_order', 2 * H), room('9', 'out_of_order', 1 * H)],
+    })
+    expect(items.map((i) => i.id)).toEqual(['ooo:8', 'ooo:9', 'ooo:7'])
+  })
+
+  it('skips a discount whose ledger entry was reversed', () => {
+    const a = (id, entityId) => ({ id, action: 'discount_posted', entityId, bookingId: 'b1', clientAt: NOW - H, summary: { amountKobo: 5000 } })
+    const entries = [{ id: 'led1', kind: 'discount', clientAt: NOW - H }, { id: 'rv', kind: 'reversal', targetId: 'led1', clientAt: NOW }]
+    const items = run({ entries, auditEntries: [a('d1', 'led1'), a('d2', 'led2')] })
+    expect(items.map((i) => i.id)).toEqual(['discount:d2'])
+  })
+
   it('sorts high first, then oldest first', () => {
     const items = run({
       rooms: [room('7', 'out_of_order', 10 * H)],

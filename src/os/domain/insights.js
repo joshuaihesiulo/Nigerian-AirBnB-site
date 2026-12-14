@@ -16,14 +16,18 @@ export function weekdayOf(date) {
   return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
 }
 
-/** Days from the earliest recorded stay to today (0 when nothing is recorded). */
+/** Days from the earliest recorded stay to today (0 when nothing is recorded or nothing in the last 14 days). */
 export function historyDays(bookings, today) {
   let first = null
+  let recent = false
+  const recentFrom = addDays(today, -MIN_HISTORY_DAYS)
   for (const b of bookings) {
     if (!b.arrival || !COUNTED_STAYS.includes(b.status)) continue
     if (first === null || b.arrival < first) first = b.arrival
+    if ((b.departure ?? b.arrival) >= recentFrom) recent = true
   }
-  return first === null ? 0 : nightsBetween(first, today)
+  // Old history with no stay in the last 14 days is stale: it shows no pattern.
+  return first === null || !recent ? 0 : nightsBetween(first, today)
 }
 
 /**
@@ -113,6 +117,9 @@ export function weekdayPattern(byWeekday, { historyDays: history }) {
     if (w.percent > busiest.percent) busiest = w
     if (w.percent < quietest.percent) quietest = w
   }
+  // A tie for busiest or quietest means no single weekday stands out: never pick one silently.
+  const tied = (p) => byWeekday.filter((w) => w.percent === p).length > 1
+  if (tied(busiest.percent) || tied(quietest.percent)) return { kind: 'flat' }
   if (busiest.percent - quietest.percent < FLAT_GAP_POINTS) return { kind: 'flat' }
   return {
     kind: 'pattern',

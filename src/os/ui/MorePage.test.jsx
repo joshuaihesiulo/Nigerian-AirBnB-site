@@ -46,5 +46,14 @@ describe('MorePage', () => {
       expect(screen.queryByRole('link', { name: t(l.labelKey) })).toBeNull()
     }
     expect(screen.getByRole('link', { name: 'Shift' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Insights' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Attention' })).toBeNull()
+  })
+
+  it('shows Insights and Attention to a manager', () => {
+    h.session = { ...h.session, staff: { id: 's', role: 'manager' } }
+    view()
+    expect(screen.getByRole('link', { name: 'Insights' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Attention' })).toBeInTheDocument()
   })
 })

@@ -93,7 +93,7 @@ export function HotelNow() {
 
       {attention > 0 && (
         <p className="text-base text-gray-900">
-          <Link to="../attention" className={link}>
+          <Link to="../attention" className={`${link} inline-flex min-h-11 items-center`}>
             {t(attention === 1 ? 'hnow.attentionOne' : 'hnow.attentionMany', { count: attention })}
           </Link>
         </p>

@@ -12,6 +12,14 @@ const DISCOUNT_WINDOW_MS = 24 * HOUR
 
 const toMs = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : typeof v === 'number' ? v : null)
 
+// Oldest first; an unknown start time sorts last (never Infinity - Infinity).
+function compareSince(x, y) {
+  if (x == null && y == null) return 0
+  if (x == null) return 1
+  if (y == null) return -1
+  return x - y
+}
+
 export function attentionItems({ rooms = [], bookings = [], entries = [], auditEntries = [], now, today }) {
   const items = []
   const refOf = (id) => bookings.find((b) => b.id === id)?.ref ?? id
@@ -83,8 +91,11 @@ export function attentionItems({ rooms = [], bookings = [], entries = [], auditE
     }
   }
 
+  // A discount whose ledger entry was reversed is no longer a discount (audit entityId is the ledger id).
+  const reversed = new Set(entries.filter((e) => e.kind === 'reversal').map((e) => e.targetId))
   for (const a of auditEntries) {
     if (a.action !== 'discount_posted' || !(a.clientAt >= now - DISCOUNT_WINDOW_MS)) continue
+    if (a.entityId && reversed.has(a.entityId)) continue
     items.push({
       id: `discount:${a.id}`,
       group: 'staff',
@@ -100,7 +111,7 @@ export function attentionItems({ rooms = [], bookings = [], entries = [], auditE
   return items.sort(
     (x, y) =>
       (x.severity === 'high' ? 0 : 1) - (y.severity === 'high' ? 0 : 1) ||
-      (x.sinceMs ?? Infinity) - (y.sinceMs ?? Infinity) ||
+      compareSince(x.sinceMs, y.sinceMs) ||
       (x.id < y.id ? -1 : x.id > y.id ? 1 : 0),
   )
 }
