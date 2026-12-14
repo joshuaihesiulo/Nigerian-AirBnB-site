@@ -40,4 +40,12 @@ describe('checkStaffPin', () => {
   it('an unknown staff id is a wrong PIN', async () => {
     expect(await checkStaffPin('h1', 'nobody', '1234')).toEqual({ ok: false, reason: 'wrong' })
   })
+
+  it('refuses a deactivated staff member even with the right PIN, and counts it as a failure', async () => {
+    h.staff.mgr.active = false
+    expect(await checkStaffPin('h1', 'mgr', '1234')).toEqual({ ok: false, reason: 'wrong' })
+    expect(JSON.parse(localStorage.getItem(ATTEMPTS_KEY)).count).toBe(1)
+    h.staff.mgr.active = true
+    expect((await checkStaffPin('h1', 'mgr', '1234')).ok).toBe(true)
+  })
 })

@@ -9,6 +9,7 @@ vi.mock('firebase/firestore', () => ({
     docs: [
       { id: 's1', data: () => ({ name: 'Ada', role: 'reception' }) },
       { id: 's2', data: () => ({ name: 'Bayo', role: 'manager' }) },
+      { id: 's3', data: () => ({ name: 'Gone', role: 'reception', active: false }) },
     ],
   })),
 }))
@@ -47,5 +48,11 @@ describe('PinSwitcher', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Ada/ }))
     await enter('3333')
     expect(screen.getByRole('alert')).toHaveTextContent(/42 seconds/)
+  })
+
+  it('hides deactivated staff', async () => {
+    render(<PinSwitcher />)
+    await screen.findByRole('button', { name: /Ada/ })
+    expect(screen.queryByRole('button', { name: /Gone/ })).toBeNull()
   })
 })

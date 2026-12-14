@@ -19,7 +19,7 @@ export function PinSwitcher() {
     let alive = true
     getDocs(staffCol(hotelId))
       .then((snap) => {
-        if (alive) setStaff(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+        if (alive) setStaff(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((s) => s.active !== false))
       })
       .catch(() => alive && setStaff([]))
     return () => {

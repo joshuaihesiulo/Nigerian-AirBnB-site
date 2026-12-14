@@ -44,7 +44,7 @@ function useCollection(hotelId, label, makeRef, pick) {
 }
 
 const withId = (d) => ({ id: d.id, ...d.data() })
-const idOnly = (d) => ({ id: d.id })
+const staffFlag = (d) => ({ id: d.id, active: d.data().active !== false })
 
 /**
  * Live pilot-readiness state: the owner's manual ticks ({ [key]: boolean }), the saved paper
@@ -53,11 +53,11 @@ const idOnly = (d) => ({ id: d.id })
 export function useChecklist(hotelId) {
   const list = useCollection(hotelId, 'checklist', checklistCol, withId)
   const papers = useCollection(hotelId, 'paperChecks', paperChecksCol, withId)
-  const staff = useCollection(hotelId, 'checklistStaff', staffCol, idOnly)
+  const staff = useCollection(hotelId, 'checklistStaff', staffCol, staffFlag)
   return {
     manual: Object.fromEntries(list.items.map((i) => [i.id, Boolean(i.done)])),
     paperChecks: Object.fromEntries(papers.items.map((p) => [p.id, p])),
-    staffCount: staff.items.length,
+    staffCount: staff.items.filter((s) => s.active).length,
     loading: list.loading || papers.loading || staff.loading,
   }
 }

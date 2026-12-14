@@ -42,7 +42,7 @@ export async function checkStaffPin(hotelId, staffId, pin) {
   } catch {
     data = null
   }
-  const good = data ? await verifyPin(pin, data.salt, data.pinHash) : false
+  const good = data && data.active !== false ? await verifyPin(pin, data.salt, data.pinHash) : false
   if (good) {
     writeJson(ATTEMPTS_KEY, null)
     return { ok: true, staff: { id: staffId, name: data.name, role: data.role } }
