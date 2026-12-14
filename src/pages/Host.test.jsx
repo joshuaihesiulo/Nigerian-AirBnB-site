@@ -38,7 +38,7 @@ describe('Host page', () => {
   it('shows the pitch and the Open Hotel OS button', () => {
     renderHost()
     expect(screen.getByRole('heading', { name: 'Run your hotel from one screen' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Open Hotel OS' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Open Hotel OS' })[0]).toBeInTheDocument()
     expect(h.waitUntilReady).not.toHaveBeenCalled()
   })
 
@@ -46,7 +46,7 @@ describe('Host page', () => {
     let resolve
     h.waitUntilReady = vi.fn(() => new Promise((r) => (resolve = r)))
     renderHost()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Hotel OS' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open Hotel OS' })[0])
     expect(screen.getByRole('status')).toBeInTheDocument()
     await waitFor(() => expect(h.waitUntilReady).toHaveBeenCalledTimes(1))
     expect(screen.queryByText('OS mounted')).toBeNull()
@@ -57,7 +57,33 @@ describe('Host page', () => {
   it('still opens the OS if the readiness check fails', async () => {
     h.waitUntilReady = vi.fn(() => Promise.reject(new Error('boom')))
     renderHost()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Hotel OS' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open Hotel OS' })[0])
     expect(await screen.findByText('OS mounted')).toBeInTheDocument()
+  })
+
+  it('has exactly one h1 and an ordered outline', () => {
+    renderHost()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThanOrEqual(7)
+  })
+
+  it('says Saved on this phone in the offline section', () => {
+    renderHost()
+    expect(document.body.textContent).toContain('Saved on this phone')
+  })
+
+  it('clicking both Open buttons mounts only one transition', async () => {
+    h.waitUntilReady = vi.fn(() => new Promise(() => {}))
+    renderHost()
+    const buttons = screen.getAllByRole('button', { name: 'Open Hotel OS' })
+    expect(buttons).toHaveLength(2)
+    fireEvent.click(buttons[0])
+    fireEvent.click(buttons[1])
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+  })
+
+  it('shows no digit anywhere on the page', () => {
+    renderHost()
+    expect(document.body.textContent).not.toMatch(/\d/)
   })
 })

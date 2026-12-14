@@ -1,14 +1,17 @@
 import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import HostTransition from '../components/HostTransition.jsx'
+import Hero from './host/Hero.jsx'
+import OwnerView from './host/OwnerView.jsx'
+import MoneyTrust from './host/MoneyTrust.jsx'
+import OfflineHonest from './host/OfflineHonest.jsx'
+import PrivacyToday from './host/PrivacyToday.jsx'
+import ThirtyDays from './host/ThirtyDays.jsx'
+import PilotOffer from './host/PilotOffer.jsx'
+import Closing from './host/Closing.jsx'
 
-// Placeholder pitch. Plan 4 replaces this body; the transition and preload stay.
 // No static Firebase or OS import here: both are fetched only after the click.
-const COPY = {
-  title: 'Run your hotel from one screen',
-  body: 'Front desk, rooms and payments for independent Nigerian hotels. Works when the network drops.',
-  open: 'Open Hotel OS',
-}
+// Wording lives in ./host/hostCopy.js, guarded by a content test.
 
 export default function Host() {
   const navigate = useNavigate()
@@ -28,18 +31,16 @@ export default function Host() {
   const onDone = useCallback(() => navigate('/host/os'), [navigate])
 
   return (
-    <section className="mx-auto flex max-w-3xl flex-col items-start px-4 py-16 sm:px-6 sm:py-24">
-      <h1 className="text-3xl font-bold tracking-tight text-gray-900 sm:text-5xl">{COPY.title}</h1>
-      <p className="mt-4 max-w-xl text-base text-gray-700 sm:text-lg">{COPY.body}</p>
-      <button
-        type="button"
-        onClick={open}
-        disabled={opening}
-        className="mt-8 inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-primary-500 px-6 text-base font-semibold text-white hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:opacity-80 sm:w-auto"
-      >
-        {COPY.open}
-      </button>
+    <div>
+      <Hero onOpen={open} opening={opening} />
+      <OwnerView />
+      <MoneyTrust />
+      <OfflineHonest />
+      <PrivacyToday />
+      <ThirtyDays />
+      <PilotOffer />
+      <Closing onOpen={open} opening={opening} />
       {opening && <HostTransition ready={ready} onDone={onDone} />}
-    </section>
+    </div>
   )
 }
