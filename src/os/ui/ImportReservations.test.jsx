@@ -106,6 +106,19 @@ describe('ImportReservations', () => {
     check()
     expect(screen.queryByRole('button', { name: /Import \d+ reservation/ })).toBeNull()
   })
+  it('is blocked in practice mode', () => {
+    h.session = { ...h.session, practice: true }
+    render(<ImportReservations />)
+    expect(screen.getByText(/not available in practice mode/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Or paste the rows here')).toBeNull()
+  })
+  it('refuses pasted text over 1 MB without a preview', () => {
+    render(<ImportReservations />)
+    paste('x'.repeat(1024 * 1024 + 1))
+    check()
+    expect(screen.getByText(/too big/i)).toBeInTheDocument()
+    expect(screen.queryByText(/reservations? ready/i)).toBeNull()
+  })
   it('offers a template with only the header row', () => {
     render(<ImportReservations />)
     const link = screen.getByRole('link', { name: 'Download a blank template' })

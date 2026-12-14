@@ -15,10 +15,10 @@ const TEMPLATE = 'number,floor,type,rate\r\n'
 
 /** Import rooms from a CSV: preview, explicit confirm, owner device only. Rows stay in this component's state. */
 export function ImportRooms() {
-  const { hotelId, deviceRole, staff } = useSession()
+  const { hotelId, deviceRole, staff, practice } = useSession()
   const staffAllowed = isManagerRole(staff?.role)
   const ownerDevice = OWNER_DEVICES.includes(deviceRole)
-  const open = staffAllowed && ownerDevice
+  const open = staffAllowed && ownerDevice && !practice
   const { rooms, loading, fromCache } = useRooms(open ? hotelId : null)
   const { types } = useRoomTypes(open ? hotelId : null)
 
@@ -37,10 +37,23 @@ export function ImportRooms() {
   const [note, setNote] = useState(null)
   const [outcome, setOutcome] = useState(null)
   const busyRef = useRef(false)
+
+  // A preview is only valid for the room list it was checked against. Throw it away when the
+  // rooms or the server-confirmed state change, so stale rows are never written.
+  const roomKey = rooms.map((r) => String(r.number ?? r.id)).sort().join('|')
+  useEffect(() => {
+    setChecked(null)
+  }, [roomKey, ready])
+  const live = useRef({ rooms, types, ready })
+  useEffect(() => {
+    live.current = { rooms, types, ready }
+  })
   const ctx = useMemo(() => ({ staffId: staff?.id, deviceId: auth.currentUser?.uid }), [staff])
 
   const heading = <h1 id="import-rooms-title" className="text-2xl font-semibold text-gray-900">{t('import.rooms.title')}</h1>
-  const refusal = gateMessage({ staffAllowed, ownerDevice, notAllowedKey: 'import.rooms.notAllowed' })
+  const refusal = practice
+    ? t('import.practiceBlocked')
+    : gateMessage({ staffAllowed, ownerDevice, notAllowedKey: 'import.rooms.notAllowed' })
   if (refusal) {
     return (
       <section className="space-y-3 px-4 py-4" aria-labelledby="import-rooms-title">
@@ -67,17 +80,30 @@ export function ImportRooms() {
     busyRef.current = true
     setBusy(true)
     try {
-      const res = await importRooms(hotelId, checked.valid, ctx)
+      // Check again against the newest room list: a row whose room now exists is skipped, never overwritten.
+      const cur = live.current
+      if (!cur.ready) return
+      const fresh = validateRoomRows(parseCsv(text), {
+        existingRoomNumbers: cur.rooms.map((r) => r.number ?? r.id),
+        existingTypes: cur.types,
+      })
+      const skipped = checked.valid.length - fresh.valid.length
+      if (fresh.valid.length === 0) {
+        setChecked(null)
+        setOutcome({ savedRooms: 0, failedRooms: 0, savedTypes: 0, failedTypes: 0, skipped })
+        return
+      }
+      const res = await importRooms(hotelId, fresh.valid, ctx)
       setTextState('')
       setChecked(null)
       setNote(t('sync.savedOnPhone'))
       res.committed.then((r) => {
         setNote(null)
-        setOutcome(r)
+        setOutcome({ ...r, skipped })
       })
     } catch {
       setNote(null)
-      setOutcome({ savedRooms: 0, failedRooms: checked.valid.length })
+      setOutcome({ savedRooms: 0, failedRooms: checked.valid.length, savedTypes: 0, failedTypes: 0, skipped: 0 })
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -90,7 +116,7 @@ export function ImportRooms() {
       {heading}
       <p className="text-sm text-gray-700">{t('import.rooms.intro')}</p>
       {!ready && <p className="text-sm text-gray-700">{t('import.waitServer')}</p>}
-      <CsvInput id="rooms" text={text} setText={setText} onCheck={check} template={TEMPLATE} templateName="rooms-template.csv" />
+      <CsvInput id="rooms" text={text} setText={setText} onCheck={check} disabled={!ready} template={TEMPLATE} templateName="rooms-template.csv" />
 
       {checked && (
         <div className="space-y-3 rounded-xl border border-gray-200 p-4">
@@ -122,7 +148,13 @@ export function ImportRooms() {
       {outcome && (
         <div className="space-y-2">
           {outcome.savedRooms > 0 && <p className="text-base font-medium text-gray-900">{countText('import.rooms.saved', outcome.savedRooms)}</p>}
-          {outcome.failedRooms > 0 && (
+          {outcome.skipped > 0 && <p className="text-sm text-gray-900">{countText('import.rooms.skipped', outcome.skipped)}</p>}
+          {outcome.failedTypes > 0 && (
+            <p role="alert" className="rounded-lg border border-primary-300 bg-primary-50 px-3 py-2 text-sm text-primary-900">
+              {countText('import.rooms.typesFailed', outcome.failedTypes)} {t('import.rooms.noneWritten')}
+            </p>
+          )}
+          {outcome.failedRooms > 0 && !outcome.failedTypes && (
             <p role="alert" className="rounded-lg border border-primary-300 bg-primary-50 px-3 py-2 text-sm text-primary-900">
               {countText('import.rooms.failed', outcome.failedRooms)}
             </p>

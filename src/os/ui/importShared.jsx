@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { t } from '../i18n/t'
+import { MAX_IMPORT_CHARS } from '../domain/importCsv'
 import { field, labelCls, btn } from './importHelpers'
 
 const MAX_FILE_BYTES = 1024 * 1024
@@ -17,6 +18,16 @@ const readFile = (file) =>
 /** File chooser, paste box, check button and blank template link. The text lives in the page. */
 export function CsvInput({ id, text, setText, onCheck, template, templateName, disabled }) {
   const [fileError, setFileError] = useState(null)
+
+  // Pasted text gets the same 1 MB cap as a chosen file.
+  function checkText() {
+    if (text.length > MAX_IMPORT_CHARS) {
+      setFileError(t('import.err.fileTooBig'))
+      return
+    }
+    setFileError(null)
+    onCheck()
+  }
 
   async function onFile(e) {
     const file = e.target.files?.[0]
@@ -53,7 +64,7 @@ export function CsvInput({ id, text, setText, onCheck, template, templateName, d
         />
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className={btn} disabled={disabled || text.trim() === ''} onClick={onCheck}>
+        <button type="button" className={btn} disabled={disabled || text.trim() === ''} onClick={checkText}>
           {t('import.check')}
         </button>
         <a

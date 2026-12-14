@@ -48,26 +48,31 @@ describe('importRooms', () => {
     expect(res.created).toBe(2)
     expect(h.batches).toHaveLength(1)
     const ops = h.batches[0].ops
-    expect(ops.map((o) => o.path)).toEqual(['hotels/h1/rooms/R1', 'hotels/h1/rooms/R2', 'hotels/h1/audit/auto1'])
+    expect(ops.map((o) => o.path)).toEqual(['hotels/h1/rooms/R1', 'hotels/h1/rooms/R2', 'hotels/h1/audit/auto2'])
     expect(ops[0].data).toMatchObject({ number: 'R1', floor: 1, typeId: 'std', status: 'vacant_clean', updatedBy: 'own' })
     expect(ops[2].data).toMatchObject({ action: 'rooms_imported', entity: 'room', summary: { rooms: 2, types: 0 }, staffId: 'own' })
     expect(h.tracked).toHaveLength(1)
-    await expect(res.committed).resolves.toEqual({ savedRooms: 2, failedRooms: 0 })
+    await expect(res.committed).resolves.toEqual({ savedRooms: 2, failedRooms: 0, savedTypes: 0, failedTypes: 0 })
   })
   it('creates each new room type once and points rooms at it', async () => {
     const rows = [
       row(1, { typeId: null, typeName: 'Suite', rateKobo: 5000000 }),
       row(2, { typeId: null, typeName: 'suite', rateKobo: 5000000 }),
     ]
-    await importRooms('h1', rows, ctx)
-    const ops = h.batches[0].ops
+    const res = await importRooms('h1', rows, ctx)
+    await expect(res.committed).resolves.toEqual({ savedRooms: 2, failedRooms: 0, savedTypes: 1, failedTypes: 0 })
+    // New types go in their own first batch; rooms follow in later batches.
+    expect(h.batches).toHaveLength(2)
+    expect(h.batches[0].ops.filter((o) => o.path.includes('/rooms/'))).toHaveLength(0)
+    expect(h.batches[0].ops.at(-1).data.summary).toEqual({ rooms: 0, types: 1 })
+    const ops = [...h.batches[0].ops, ...h.batches[1].ops]
     const typeOps = ops.filter((o) => o.path.includes('/roomTypes/'))
     expect(typeOps).toHaveLength(1)
     expect(typeOps[0].data).toMatchObject({ name: 'Suite', rateKobo: 5000000, capacity: 2, createdBy: 'own' })
     const typeId = typeOps[0].path.split('/').pop()
     const roomOps = ops.filter((o) => o.path.includes('/rooms/'))
     expect(roomOps.map((o) => o.data.typeId)).toEqual([typeId, typeId])
-    expect(ops.at(-1).data.summary).toEqual({ rooms: 2, types: 1 })
+    expect(h.batches[1].ops.at(-1).data.summary).toEqual({ rooms: 2, types: 0 })
   })
   it('splits into batches of at most 400 operations and reports a partial failure honestly', async () => {
     const rows = Array.from({ length: 450 }, (_, i) => row(i))
@@ -75,13 +80,31 @@ describe('importRooms', () => {
     expect(h.batches.length).toBeGreaterThan(1)
     for (const b of h.batches) expect(b.ops.length).toBeLessThanOrEqual(400)
     expect(h.batches.reduce((n, b) => n + b.ops.filter((o) => o.path.includes('/rooms/')).length, 0)).toBe(450)
-    await expect(res.committed).resolves.toEqual({ savedRooms: 450, failedRooms: 0 })
+    await expect(res.committed).resolves.toEqual({ savedRooms: 450, failedRooms: 0, savedTypes: 0, failedTypes: 0 })
   })
   it('reports rooms in a failed batch as failed, never as saved', async () => {
     const rows = Array.from({ length: 450 }, (_, i) => row(i))
     h.failIndex = 1
     const res = await importRooms('h1', rows, ctx)
-    await expect(res.committed).resolves.toEqual({ savedRooms: 399, failedRooms: 51 })
+    await expect(res.committed).resolves.toEqual({ savedRooms: 399, failedRooms: 51, savedTypes: 0, failedTypes: 0 })
+  })
+  it('writes no rooms at all when the new room types fail, and says so', async () => {
+    h.failIndex = 0
+    const rows = [row(1, { typeId: null, typeName: 'Suite', rateKobo: 5000000 }), row(2, { typeId: null, typeName: 'Suite', rateKobo: 5000000 })]
+    const res = await importRooms('h1', rows, ctx)
+    await expect(res.committed).resolves.toEqual({ savedRooms: 0, failedRooms: 2, savedTypes: 0, failedTypes: 1 })
+    expect(h.batches).toHaveLength(1)
+  })
+  it('gives every chunk of one import the same import id in its audit entries', async () => {
+    const res = await importRooms('h1', Array.from({ length: 450 }, (_, i) => row(i)), ctx)
+    await res.committed
+    const audits = h.batches.map((b) => b.ops.at(-1))
+    expect(audits).toHaveLength(2)
+    expect(audits[0].path).toMatch(/audit/)
+    expect(audits[0].data.entityId).toBeTruthy()
+    expect(audits[0].data.entityId).not.toBe('import')
+    expect(audits[1].data.entityId).toBe(audits[0].data.entityId)
+    expect(audits[0].data.entity).toBe('room')
   })
   it('writes nothing for no rows or missing args', async () => {
     await expect(importRooms('h1', [], ctx)).rejects.toMatchObject({ code: 'nothingToImport' })
@@ -109,6 +132,7 @@ describe('importReservations', () => {
     const [c, input] = h.create.mock.calls[0]
     expect(c).toMatchObject({ hotelId: 'h1', staffId: 'own', deviceId: 'dev1' })
     expect(input).not.toHaveProperty('line')
+    expect(input.keepGuestName).toBe(true)
     expect(input).toMatchObject({ roomId: '101', source: 'other', guest: { name: 'G1' } })
     await expect(out.committed).resolves.toEqual({ saved: 2, failed: 0 })
   })

@@ -93,8 +93,49 @@ describe('ImportRooms', () => {
     render(<ImportRooms />)
     expect(screen.getByText(/needs the internet/i)).toBeInTheDocument()
     paste(CSV)
+    expect(screen.getByRole('button', { name: 'Check the file' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /Import \d+ rooms/ })).toBeNull()
+  })
+  it('throws away a preview made against an older room list (stale-preview case: cache only, then server, then another device adds a room)', () => {
+    h.rooms = { rooms: [], loading: false, fromCache: true }
+    const { rerender } = render(<ImportRooms />)
+    h.rooms = { rooms: [], loading: false, fromCache: false }
+    rerender(<ImportRooms />)
+    paste(CSV)
     check()
-    expect(screen.getByRole('button', { name: 'Import 2 rooms' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Import 2 rooms' })).toBeInTheDocument()
+    // Another device adds room 201 before this one confirms.
+    h.rooms = { rooms: [{ id: '201', number: '201' }], loading: false, fromCache: false }
+    rerender(<ImportRooms />)
+    expect(screen.queryByRole('button', { name: /Import \d+ rooms/ })).toBeNull()
+    expect(h.importRooms).not.toHaveBeenCalled()
+    check()
+    expect(screen.getByRole('button', { name: 'Import 1 room' })).toBeInTheDocument()
+  })
+  it('is blocked in practice mode', () => {
+    h.session = { ...h.session, practice: true }
+    render(<ImportRooms />)
+    expect(screen.getByText(/not available in practice mode/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Or paste the rows here')).toBeNull()
+  })
+  it('refuses pasted text over 1 MB without making a preview', () => {
+    render(<ImportRooms />)
+    paste('x'.repeat(1024 * 1024 + 1))
+    check()
+    expect(screen.getByText(/too big/i)).toBeInTheDocument()
+    expect(screen.queryByText(/rooms? ready/i)).toBeNull()
+  })
+  it('says no rooms were written when the new room types did not save', async () => {
+    h.importRooms.mockImplementation(async () => ({
+      id: 'imp1', created: 2, committed: Promise.resolve({ savedRooms: 0, failedRooms: 2, savedTypes: 0, failedTypes: 1 }),
+    }))
+    render(<ImportRooms />)
+    paste(CSV)
+    check()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Import 2 rooms' })))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/1 room type did not save/i)
+    expect(alert).toHaveTextContent(/no rooms were written/i)
   })
   it('rejects a file over 500 rows with one clear message and no import button', () => {
     render(<ImportRooms />)

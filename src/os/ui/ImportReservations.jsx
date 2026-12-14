@@ -29,10 +29,10 @@ function failText(f) {
 
 /** Import future reservations from a CSV: preview, explicit confirm, owner device only. No money is imported. */
 export function ImportReservations() {
-  const { hotelId, deviceRole, staff } = useSession()
+  const { hotelId, deviceRole, staff, practice } = useSession()
   const staffAllowed = isManagerRole(staff?.role)
   const ownerDevice = OWNER_DEVICES.includes(deviceRole)
-  const open = staffAllowed && ownerDevice
+  const open = staffAllowed && ownerDevice && !practice
   const { rooms, loading: roomsLoading } = useRooms(open ? hotelId : null)
   const { types, loading: typesLoading } = useRoomTypes(open ? hotelId : null)
   const { bookings, loading: bookingsLoading } = useBookings(open ? hotelId : null)
@@ -47,7 +47,9 @@ export function ImportReservations() {
   const ctx = useMemo(() => ({ staffId: staff?.id, deviceId: auth.currentUser?.uid }), [staff])
 
   const heading = <h1 id="import-res-title" className="text-2xl font-semibold text-gray-900">{t('import.res.title')}</h1>
-  const refusal = gateMessage({ staffAllowed, ownerDevice, notAllowedKey: 'import.res.notAllowed' })
+  const refusal = practice
+    ? t('import.practiceBlocked')
+    : gateMessage({ staffAllowed, ownerDevice, notAllowedKey: 'import.res.notAllowed' })
   if (refusal) {
     return (
       <section className="space-y-3 px-4 py-4" aria-labelledby="import-res-title">

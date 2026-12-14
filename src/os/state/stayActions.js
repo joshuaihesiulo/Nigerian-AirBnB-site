@@ -153,12 +153,19 @@ export async function createReservation(ctx, input) {
   await checkRate(ctx, input.roomTypeId, input.rateKobo, input.rateReason)
   // No consent here: the guest has not seen the notice yet. checkIn records it.
   const guestId = checkGuest(input.guest, null, { consentRequired: false })
+  // Imports must not overwrite what the hotel already knows: with keepGuestName an existing guest
+  // keeps the stored name. A cache miss (offline) cannot tell, so the given name is used then.
+  let guest = input.guest
+  if (input.keepGuestName) {
+    const stored = await readDoc(guestDoc(ctx.hotelId, guestId))
+    if (stored?.name) guest = { ...guest, name: stored.name }
+  }
 
   const batch = writeBatch(db)
-  setGuest(batch, ctx, guestId, input.guest, { withConsent: false })
+  setGuest(batch, ctx, guestId, guest, { withConsent: false })
   const ref = await nextRef(ctx.hotelId)
   const head = newDoc(bookingsCol(ctx.hotelId))
-  batch.set(head, headFor(ctx, ref, guestId, input.guest, input, input.arrival, 'reserved', input.source))
+  batch.set(head, headFor(ctx, ref, guestId, guest, input, input.arrival, 'reserved', input.source))
   addEvent(batch, ctx, head.id, 'created', { source: input.source })
   audit(batch, ctx, 'booking_created', head.id, { roomId: input.roomId, summary: { source: input.source } })
   return finish(batch, head.id)

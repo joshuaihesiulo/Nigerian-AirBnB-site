@@ -268,3 +268,28 @@ describe('extend, move, check out, cancel', () => {
     expect(opsAt(h.batches[0], /\/ledger\//)).toHaveLength(0)
   })
 })
+
+describe('createReservation keepGuestName option', () => {
+  const input = (over = {}) => ({
+    guest: { name: 'Imported Name', phone: '0803 123 4567', fields: {} }, source: 'other', roomId: '101', roomTypeId: 'std',
+    arrival: '2026-12-10', departure: '2026-12-12', rateKobo: 2500000, ...over,
+  })
+  const guestPath = 'hotels/h1/guests/p2348031234567'
+
+  it('keeps the stored name of an existing guest, in the guest record and on the booking', async () => {
+    h.docs[guestPath] = { name: 'Real Name', phone: '2348031234567' }
+    await createReservation(ctx, input({ keepGuestName: true }))
+    const ops = h.batches[0].ops
+    expect(ops.find((o) => o.path === guestPath).data.name).toBe('Real Name')
+    expect(ops.find((o) => /\/bookings\/[^/]+$/.test(o.path)).data.guestName).toBe('Real Name')
+  })
+  it('uses the given name for a new guest even with the option', async () => {
+    await createReservation(ctx, input({ keepGuestName: true }))
+    expect(h.batches[0].ops.find((o) => o.path === guestPath).data.name).toBe('Imported Name')
+  })
+  it('default behaviour is unchanged: the given name wins', async () => {
+    h.docs[guestPath] = { name: 'Real Name', phone: '2348031234567' }
+    await createReservation(ctx, input())
+    expect(h.batches[0].ops.find((o) => o.path === guestPath).data.name).toBe('Imported Name')
+  })
+})
