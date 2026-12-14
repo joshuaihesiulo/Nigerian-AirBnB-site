@@ -13,6 +13,8 @@ import { HotelNow } from './ui/HotelNow'
 import { MorePage } from './ui/MorePage'
 import { ShiftPage } from './ui/ShiftPage'
 import { AuditPage } from './ui/AuditPage'
+import { InsightsPage } from './ui/InsightsPage'
+import { AttentionPage } from './ui/AttentionPage'
 import { ExportPage } from './ui/ExportPage'
 import { GuestRegister } from './ui/GuestRegister'
 import { PilotPage } from './ui/PilotPage'
@@ -37,6 +39,8 @@ export default function OsApp() {
         <Route path="more" element={<MorePage />} />
         <Route path="shift" element={<ShiftPage />} />
         <Route path="audit" element={<AuditPage />} />
+        <Route path="insights" element={<InsightsPage />} />
+        <Route path="attention" element={<AttentionPage />} />
         <Route path="pilot" element={<PilotPage />} />
         <Route path="promises" element={<PromisesPage />} />
         <Route path="founder" element={<FounderChecklist />} />

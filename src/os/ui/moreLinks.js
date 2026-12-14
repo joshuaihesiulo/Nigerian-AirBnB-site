@@ -5,6 +5,8 @@
 export const MORE_LINKS = [
   { to: 'shift', labelKey: 'nav.shift' },
   { to: 'audit', labelKey: 'nav.audit' },
+  { to: 'insights', labelKey: 'nav.insights', roles: ['manager', 'owner', 'founder'] },
+  { to: 'attention', labelKey: 'nav.attention', roles: ['manager', 'owner', 'founder'] },
   { to: 'pilot', labelKey: 'nav.pilot' },
   { to: 'promises', labelKey: 'nav.promises' },
   { to: 'founder', labelKey: 'nav.founder', roles: ['owner', 'founder'] },

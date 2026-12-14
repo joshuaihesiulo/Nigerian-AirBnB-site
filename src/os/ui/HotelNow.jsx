@@ -6,10 +6,12 @@ import { useRooms } from '../state/useRooms'
 import { useBookings } from '../state/useBookings'
 import { useLedger } from '../state/useLedger'
 import { useDevices } from '../state/useDevices'
+import { useAudit } from '../state/useAudit'
 import { useSyncStatus } from '../state/useSyncStatus'
 import { useNow } from '../state/useNow'
 import { recordHotelNowOpen } from '../state/metricsActions'
 import { hotelNow } from '../domain/summary'
+import { attentionItems } from '../domain/attention'
 import { addDays, lagosToday, lagosDayStartMs } from '../domain/dates'
 import { statusLabel, ROOM_STATUSES } from '../domain/roomStatus'
 import { formatNaira } from '../domain/money'
@@ -46,6 +48,9 @@ export function HotelNow() {
   const { bookings } = useBookings(hotelId)
   const { entries } = useLedger(hotelId, { sinceMs })
   const { devices } = useDevices(hotelId)
+  // Start of yesterday is always at or before 24 hours ago (discount rule of the attention list).
+  const auditSince = useMemo(() => lagosDayStartMs(addDays(today, -1)), [today])
+  const { entries: auditEntries } = useAudit(hotelId, { sinceMs: auditSince })
   const sync = useSyncStatus()
 
   // Counted once per visit, for the whole hotel (never per person).
@@ -57,6 +62,11 @@ export function HotelNow() {
   const snap = useMemo(
     () => hotelNow({ rooms, bookings, entries, devices, now, today }),
     [rooms, bookings, entries, devices, now, today],
+  )
+
+  const attention = useMemo(
+    () => attentionItems({ rooms, bookings, entries, auditEntries, now, today }).length,
+    [rooms, bookings, entries, auditEntries, now, today],
   )
 
   const me = auth.currentUser?.uid
@@ -78,6 +88,14 @@ export function HotelNow() {
       {stale && (
         <p role="status" className="rounded-lg border border-gray-400 bg-gray-50 p-3 text-sm font-medium text-gray-900">
           {denied ? t('hnow.staleNoAccess') : offline ? t('hnow.staleOffline') : t('hnow.staleDesk')}
+        </p>
+      )}
+
+      {attention > 0 && (
+        <p className="text-base text-gray-900">
+          <Link to="../attention" className={link}>
+            {t(attention === 1 ? 'hnow.attentionOne' : 'hnow.attentionMany', { count: attention })}
+          </Link>
         </p>
       )}
 

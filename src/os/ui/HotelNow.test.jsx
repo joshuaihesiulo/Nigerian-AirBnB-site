@@ -3,13 +3,14 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const NOW = Date.parse('2026-12-02T12:00:00Z')
-const h = vi.hoisted(() => ({ rooms: [], bookings: [], entries: [], devices: [], sync: { state: 'synced', offline: false }, opened: vi.fn() }))
+const h = vi.hoisted(() => ({ audit: [], rooms: [], bookings: [], entries: [], devices: [], sync: { state: 'synced', offline: false }, opened: vi.fn() }))
 
 vi.mock('../firebase/client', () => ({ auth: { currentUser: { uid: 'me' } } }))
 vi.mock('../state/SessionContext', () => ({ useSession: () => ({ hotelId: 'h1' }) }))
 vi.mock('../state/useRooms', () => ({ useRooms: () => ({ rooms: h.rooms, loading: false }) }))
 vi.mock('../state/useBookings', () => ({ useBookings: () => ({ bookings: h.bookings, loading: false }) }))
 vi.mock('../state/useLedger', () => ({ useLedger: () => ({ entries: h.entries, all: h.entries, loading: false }) }))
+vi.mock('../state/useAudit', () => ({ useAudit: () => ({ entries: h.audit, loading: false, error: null }) }))
 vi.mock('../state/useDevices', () => ({ useDevices: () => ({ devices: h.devices, labels: {}, loading: false }) }))
 vi.mock('../state/useSyncStatus', () => ({ useSyncStatus: () => h.sync }))
 vi.mock('../state/metricsActions', () => ({ recordHotelNowOpen: (...a) => h.opened(...a) }))
@@ -29,6 +30,7 @@ beforeEach(() => {
     ...[8, 9, 10].map((i) => room(i, 'vacant_clean')),
   ]
   h.bookings = []
+  h.audit = []
   h.entries = [pay('p1', 'cash', 500000), pay('p2', 'transfer', 2000000)]
   h.devices = [{ id: 'desk', label: 'Desk', lastSeenMs: NOW - 14 * 60000 }]
   h.sync = { state: 'synced', offline: false }
@@ -109,5 +111,19 @@ describe('HotelNow', () => {
     expect(screen.getByText(/No rooms yet/)).toBeInTheDocument()
     expect(screen.getByText('No payments yet today.')).toBeInTheDocument()
     expect(container.textContent).not.toMatch(/NaN|Infinity/)
+  })
+
+  it('links to the attention list with a count when items exist', () => {
+    view()
+    // Unverified transfer plus two out-of-order rooms.
+    const a = screen.getByRole('link', { name: '3 items need attention' })
+    expect(a).toHaveAttribute('href', '/attention')
+  })
+
+  it('shows no attention badge when nothing needs attention', () => {
+    h.rooms = [room(1, 'vacant_clean')]
+    h.entries = []
+    view()
+    expect(screen.queryByRole('link', { name: /items? needs? attention/ })).toBeNull()
   })
 })
