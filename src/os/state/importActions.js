@@ -91,7 +91,6 @@ export async function importReservations(hotelId, rows, ctx) {
   const commits = []
   let created = 0
   for (const row of rows) {
-    // eslint-disable-next-line no-unused-vars
     const { line, ...input } = row
     try {
       const res = await createReservation({ ...ctx, hotelId }, input)

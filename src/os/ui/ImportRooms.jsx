@@ -8,7 +8,8 @@ import { isManagerRole } from '../domain/roles'
 import { parseCsv, validateRoomRows } from '../domain/importCsv'
 import { formatNaira } from '../domain/money'
 import { t } from '../i18n/t'
-import { CsvInput, OWNER_DEVICES, countText, gateMessage, primaryBtn, problemText } from './importShared'
+import { CsvInput } from './importShared'
+import { OWNER_DEVICES, countText, gateMessage, primaryBtn, problemText } from './importHelpers'
 
 const TEMPLATE = 'number,floor,type,rate\r\n'
 

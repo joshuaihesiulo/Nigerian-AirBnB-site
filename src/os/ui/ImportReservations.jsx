@@ -9,7 +9,8 @@ import { isManagerRole } from '../domain/roles'
 import { lagosToday } from '../domain/dates'
 import { parseCsv, validateReservationRows } from '../domain/importCsv'
 import { t } from '../i18n/t'
-import { CsvInput, OWNER_DEVICES, countText, gateMessage, primaryBtn, problemText } from './importShared'
+import { CsvInput } from './importShared'
+import { OWNER_DEVICES, countText, gateMessage, primaryBtn, problemText } from './importHelpers'
 
 const TEMPLATE = 'guest_name,phone,room,arrival,departure\r\n'
 
