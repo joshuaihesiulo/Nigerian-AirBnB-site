@@ -11,7 +11,8 @@ const ROOM_NUMBER = /^[A-Za-z0-9-]{1,10}$/
  * Returns string[][]; the array also carries `lines`, the source line (1-based) each row starts on.
  */
 export function parseCsv(text) {
-  const src = String(text ?? '').replace(/^﻿/, '')
+  const raw = String(text ?? '')
+  const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
   const rows = []
   const lines = []
   let row = []
