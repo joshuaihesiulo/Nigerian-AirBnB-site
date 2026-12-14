@@ -56,4 +56,19 @@ describe('MorePage', () => {
     expect(screen.getByRole('link', { name: 'Insights' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Attention' })).toBeInTheDocument()
   })
+
+  it('shows the setup guide, staff and import links to a manager and hides them from reception', () => {
+    h.session = { ...h.session, staff: { id: 's', role: 'manager' } }
+    const { unmount } = view()
+    for (const name of ['Setup guide', 'Staff and PINs', 'Import rooms', 'Import reservations']) {
+      expect(screen.getByRole('link', { name })).toBeInTheDocument()
+    }
+    expect(screen.getByRole('link', { name: 'Import rooms' }).getAttribute('href')).toBe('/import/rooms')
+    unmount()
+    h.session = { ...h.session, staff: { id: 's', role: 'reception' } }
+    view()
+    for (const name of ['Setup guide', 'Staff and PINs', 'Import rooms', 'Import reservations']) {
+      expect(screen.queryByRole('link', { name })).toBeNull()
+    }
+  })
 })

@@ -13,9 +13,9 @@ const full = {
 const done = (input, key) => checklistStatus(input).find((i) => i.key === key).done
 
 describe('CHECKLIST_ITEMS', () => {
-  it('lists the auto items then the five manual items', () => {
+  it('lists the auto items then the six manual items', () => {
     expect(CHECKLIST_ITEMS.filter((i) => i.auto).map((i) => i.key)).toEqual(['rooms', 'rates', 'fields', 'staff', 'devices', 'testCheckIn'])
-    expect(CHECKLIST_ITEMS.filter((i) => !i.auto).map((i) => i.key)).toEqual(['exportTest', 'outageDrill', 'promisesSigned', 'cheatSheet', 'supportLine'])
+    expect(CHECKLIST_ITEMS.filter((i) => !i.auto).map((i) => i.key)).toEqual(['practiceTried', 'exportTest', 'outageDrill', 'promisesSigned', 'cheatSheet', 'supportLine'])
   })
 })
 

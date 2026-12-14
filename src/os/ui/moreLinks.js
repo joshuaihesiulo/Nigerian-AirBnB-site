@@ -13,5 +13,9 @@ export const MORE_LINKS = [
   { to: 'export', labelKey: 'nav.export', roles: ['manager', 'owner', 'founder'] },
   { to: 'register', labelKey: 'nav.register', roles: ['manager', 'owner', 'founder'] },
   { to: 'setup', labelKey: 'nav.setup', roles: ['manager', 'owner', 'founder'] },
+  { to: 'onboarding', labelKey: 'nav.onboarding', roles: ['manager', 'owner', 'founder'] },
+  { to: 'staff', labelKey: 'nav.staff', roles: ['manager', 'owner', 'founder'] },
+  { to: 'import/rooms', labelKey: 'nav.importRooms', roles: ['manager', 'owner', 'founder'] },
+  { to: 'import/reservations', labelKey: 'nav.importReservations', roles: ['manager', 'owner', 'founder'] },
   { to: 'settings', labelKey: 'nav.settings', roles: ['manager', 'owner', 'founder'] },
 ]

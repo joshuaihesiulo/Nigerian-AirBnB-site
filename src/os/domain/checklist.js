@@ -6,6 +6,7 @@ export const CHECKLIST_ITEMS = [
   { key: 'staff', labelKey: 'checklist.item.staff', auto: true },
   { key: 'devices', labelKey: 'checklist.item.devices', auto: true },
   { key: 'testCheckIn', labelKey: 'checklist.item.testCheckIn', auto: true },
+  { key: 'practiceTried', labelKey: 'checklist.item.practiceTried', auto: false },
   { key: 'exportTest', labelKey: 'checklist.item.exportTest', auto: false },
   { key: 'outageDrill', labelKey: 'checklist.item.outageDrill', auto: false },
   { key: 'promisesSigned', labelKey: 'checklist.item.promisesSigned', auto: false },

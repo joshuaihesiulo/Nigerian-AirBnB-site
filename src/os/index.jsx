@@ -20,6 +20,10 @@ import { GuestRegister } from './ui/GuestRegister'
 import { PilotPage } from './ui/PilotPage'
 import { PromisesPage } from './ui/PromisesPage'
 import { FounderChecklist } from './ui/FounderChecklist'
+import { OnboardingPage } from './ui/OnboardingPage'
+import { StaffPage } from './ui/StaffPage'
+import { ImportRooms } from './ui/ImportRooms'
+import { ImportReservations } from './ui/ImportReservations'
 
 // Offline cold start: the service worker is registered the first time the OS opens.
 if (import.meta.env.PROD) import('./pwa.js').catch(() => {})
@@ -54,6 +58,10 @@ export default function OsApp() {
         <Route path="conflicts" element={<ConflictInbox />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="setup" element={<SetupRooms />} />
+        <Route path="onboarding" element={<OnboardingPage />} />
+        <Route path="staff" element={<StaffPage />} />
+        <Route path="import/rooms" element={<ImportRooms />} />
+        <Route path="import/reservations" element={<ImportReservations />} />
         <Route path="*" element={<Navigate to="board" replace />} />
       </Route>
     </Routes>
