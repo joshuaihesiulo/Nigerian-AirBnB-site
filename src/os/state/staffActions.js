@@ -5,6 +5,7 @@ import { auditEntry } from '../domain/audit'
 import { hashPin } from '../domain/pin'
 import { validatePin, canDeactivate, STAFF_ROLES } from '../domain/staffRules'
 import { addAuditOp } from './auditOps'
+import { isManagerRole } from '../domain/roles'
 import { StayError, newDoc, needArgs, finish } from './actionBase'
 
 /**
@@ -18,6 +19,19 @@ const newSalt = () => {
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+const OWNER_LEVEL = ['owner', 'founder']
+
+/**
+ * Who may do what is a UI rule: the server only knows the device role, never which staff member
+ * is using a shared device (see the rules file). `ctx.role` is the role of the staff member who
+ * unlocked the device. Managers may manage non-owner staff only; creating an owner, resetting an
+ * owner's PIN or deactivating an owner needs an owner or founder. Anything else is refused.
+ */
+function needActor(ctx, targetRole) {
+  if (!isManagerRole(ctx.role)) throw new StayError('notAllowed')
+  if (targetRole === 'owner' && !OWNER_LEVEL.includes(ctx.role)) throw new StayError('ownerOnly')
+}
+
 const audit = (batch, ctx, hotelId, action, staffId, summary) =>
   addAuditOp(batch, { ...ctx, hotelId }, auditEntry(action, { entity: 'settings', entityId: staffId, summary }))
 
@@ -27,6 +41,7 @@ export async function addStaff(hotelId, { name, role, pin }, ctx) {
   if (!clean || clean.length > 60) throw new StayError('badName')
   if (!STAFF_ROLES.includes(role)) throw new StayError('badRole')
   if (!validatePin(pin).ok) throw new StayError('badPin')
+  needActor(ctx, role)
   const salt = newSalt()
   const pinHash = await hashPin(pin, salt)
   const batch = writeBatch(db)
@@ -40,6 +55,10 @@ export async function resetStaffPin(hotelId, staffId, pin, ctx) {
   needArgs({ ...ctx, hotelId })
   if (!staffId) throw new StayError('notFound')
   if (!validatePin(pin).ok) throw new StayError('badPin')
+  if (!Array.isArray(ctx.staffList)) throw new StayError('missingArgs')
+  const target = ctx.staffList.find((s) => s.id === staffId)
+  if (!target) throw new StayError('notFound')
+  needActor(ctx, target.role)
   const salt = newSalt()
   const pinHash = await hashPin(pin, salt)
   const batch = writeBatch(db)
@@ -52,8 +71,11 @@ export async function resetStaffPin(hotelId, staffId, pin, ctx) {
 export async function setStaffActive(hotelId, staffId, active, ctx) {
   needArgs({ ...ctx, hotelId })
   if (!Array.isArray(ctx.staffList)) throw new StayError('missingArgs')
-  if (!ctx.staffList.some((s) => s.id === staffId)) throw new StayError('notFound')
+  const target = ctx.staffList.find((s) => s.id === staffId)
+  if (!target) throw new StayError('notFound')
+  needActor(ctx, target.role)
   if (!active) {
+    if (staffId === ctx.staffId) throw new StayError('selfDeactivate')
     const check = canDeactivate(ctx.staffList, staffId)
     if (!check.ok) throw new StayError('lastOwner')
   }

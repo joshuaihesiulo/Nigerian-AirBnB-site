@@ -15,6 +15,8 @@ const btn =
 const primary =
   'min-h-[44px] rounded-lg bg-primary-500 px-4 text-base font-semibold text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:bg-gray-400'
 const OWNER_DEVICES = ['owner', 'founder']
+// UI rule: only an owner or founder may create, reset or deactivate an owner (see staffActions).
+const OWNER_LEVEL = ['owner', 'founder']
 
 function Alert({ children }) {
   return (
@@ -26,10 +28,11 @@ function Alert({ children }) {
 
 /** Owner and manager screen: add staff with PINs, reset a PIN, deactivate. Owner and founder devices only (rules). */
 export function StaffPage() {
-  const { hotelId, deviceRole, staff: me } = useSession()
+  const { hotelId, deviceRole, staff: me, practice } = useSession()
   const allowedStaff = isManagerRole(me?.role)
   const ownerDevice = OWNER_DEVICES.includes(deviceRole)
-  const open = allowedStaff && ownerDevice
+  const open = allowedStaff && ownerDevice && !practice
+  const ownerLevel = OWNER_LEVEL.includes(me?.role)
   const { staff } = useStaff(open ? hotelId : null)
 
   const [name, setName] = useState('')
@@ -43,13 +46,21 @@ export function StaffPage() {
   const busyRef = useRef(false)
 
   const ctx = useMemo(
-    () => ({ staffId: me?.id, deviceId: auth.currentUser?.uid, staffList: staff }),
+    () => ({ staffId: me?.id, role: me?.role, deviceId: auth.currentUser?.uid, staffList: staff }),
     [me, staff],
   )
 
   const heading = (
     <h1 id="staff-title" className="text-2xl font-semibold text-gray-900">{t('staff.title')}</h1>
   )
+  if (practice) {
+    return (
+      <section className="space-y-3 px-4 py-4" aria-labelledby="staff-title">
+        {heading}
+        <p className="text-sm text-gray-700">{t('staff.practiceBlocked')}</p>
+      </section>
+    )
+  }
   if (!allowedStaff) {
     return (
       <section className="space-y-3 px-4 py-4" aria-labelledby="staff-title">
@@ -120,6 +131,7 @@ export function StaffPage() {
     })
   }
 
+  const roleChoices = STAFF_ROLES.filter((r) => r !== 'owner' || ownerLevel)
   const duplicate = name.trim() !== '' && hasDuplicateName(staff, name)
 
   return (
@@ -129,8 +141,12 @@ export function StaffPage() {
       {error && <Alert>{error}</Alert>}
       <p aria-live="polite" className="min-h-[1.25rem] text-sm text-gray-700">{note}</p>
 
+      {!ownerLevel && <p className="text-sm text-gray-800">{t('staff.ownerOnlyNote')}</p>}
+
       <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200">
-        {staff.map((s) => (
+        {staff.map((s) => {
+          const locked = s.role === 'owner' && !ownerLevel
+          return (
           <li key={s.id} className="space-y-2 px-4 py-3">
             <p className="text-base font-medium text-gray-900">{s.name}</p>
             <p className="text-sm text-gray-700">
@@ -140,6 +156,7 @@ export function StaffPage() {
               <button
                 type="button"
                 className={btn}
+                disabled={locked}
                 aria-label={t('staff.resetPinFor', { name: s.name })}
                 onClick={() => {
                   setResetFor(resetFor === s.id ? null : s.id)
@@ -152,7 +169,7 @@ export function StaffPage() {
               <button
                 type="button"
                 className={btn}
-                disabled={busy}
+                disabled={busy || locked || (isActive(s) && s.id === me?.id)}
                 aria-label={t(isActive(s) ? 'staff.deactivateFor' : 'staff.reactivateFor', { name: s.name })}
                 onClick={() => run(() => setStaffActive(hotelId, s.id, !isActive(s), ctx))}
               >
@@ -176,7 +193,8 @@ export function StaffPage() {
               </form>
             )}
           </li>
-        ))}
+          )
+        })}
       </ul>
 
       <form onSubmit={submitAdd} noValidate className="space-y-3 rounded-xl border border-gray-200 p-4">
@@ -189,7 +207,7 @@ export function StaffPage() {
         <div>
           <label htmlFor="staff-role" className={label}>{t('staff.roleLabel')}</label>
           <select id="staff-role" value={role} onChange={(e) => setRole(e.target.value)} className={field}>
-            {STAFF_ROLES.map((r) => (
+            {roleChoices.map((r) => (
               <option key={r} value={r}>{t(`staff.role.${r}`)}</option>
             ))}
           </select>

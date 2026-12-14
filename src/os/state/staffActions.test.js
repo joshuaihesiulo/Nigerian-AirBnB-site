@@ -29,10 +29,12 @@ vi.mock('firebase/firestore', () => ({
 import { addStaff, resetStaffPin, setStaffActive } from './staffActions'
 import { hashPin } from '../domain/pin'
 
-const ctx = { staffId: 'own', deviceId: 'dev1' }
+const ctx = { staffId: 'own', deviceId: 'dev1', role: 'owner' }
+const mgr = { staffId: 'm1', deviceId: 'dev1', role: 'manager' }
 const list = [
   { id: 'own', name: 'Ola', role: 'owner' },
   { id: 'r1', name: 'Ada', role: 'reception' },
+  { id: 'm1', name: 'Mo', role: 'manager' },
 ]
 
 beforeEach(() => {
@@ -82,7 +84,7 @@ describe('addStaff', () => {
 
 describe('resetStaffPin', () => {
   it('replaces salt and hash only, audits without the PIN', async () => {
-    await resetStaffPin('h1', 'r1', '9081', ctx)
+    await resetStaffPin('h1', 'r1', '9081', { ...ctx, staffList: list })
     const [upd, audit] = h.batches[0].ops
     expect(upd.type).toBe('update')
     expect(upd.path).toBe('hotels/h1/staff/r1')
@@ -91,7 +93,7 @@ describe('resetStaffPin', () => {
     expect(JSON.stringify(h.batches[0].ops)).not.toContain('9081')
   })
   it('refuses a weak PIN before any write', async () => {
-    expect(await code(resetStaffPin('h1', 'r1', '0000', ctx))).toBe('badPin')
+    expect(await code(resetStaffPin('h1', 'r1', '0000', { ...ctx, staffList: list }))).toBe('badPin')
     expect(h.batches).toHaveLength(0)
   })
 })
@@ -106,11 +108,51 @@ describe('setStaffActive', () => {
     expect(h.batches[1].ops[1].data.action).toBe('staff_reactivated')
   })
   it('refuses to deactivate the last active owner', async () => {
-    expect(await code(setStaffActive('h1', 'own', false, { ...ctx, staffList: list }))).toBe('lastOwner')
+    expect(await code(setStaffActive('h1', 'own', false, { ...ctx, staffId: 'founder1', role: 'founder', staffList: list }))).toBe('lastOwner')
     expect(h.batches).toHaveLength(0)
   })
   it('needs the staff list to decide, and a known person', async () => {
     expect(await code(setStaffActive('h1', 'r1', false, ctx))).toBe('missingArgs')
     expect(await code(setStaffActive('h1', 'zzz', false, { ...ctx, staffList: list }))).toBe('notFound')
+  })
+})
+
+describe('who may manage owners (UI rule: the server cannot tell staff roles apart on a shared device)', () => {
+  it('a manager can add reception and manager staff but not an owner', async () => {
+    await addStaff('h1', { name: 'X', role: 'reception', pin: '2580' }, mgr)
+    await addStaff('h1', { name: 'Y', role: 'manager', pin: '2580' }, mgr)
+    expect(h.batches).toHaveLength(2)
+    expect(await code(addStaff('h1', { name: 'Z', role: 'owner', pin: '2580' }, mgr))).toBe('ownerOnly')
+    expect(h.batches).toHaveLength(2)
+  })
+  it('reception and an unknown role cannot add anyone', async () => {
+    expect(await code(addStaff('h1', { name: 'X', role: 'reception', pin: '2580' }, { ...mgr, role: 'reception' }))).toBe('notAllowed')
+    expect(await code(addStaff('h1', { name: 'X', role: 'reception', pin: '2580' }, { ...mgr, role: undefined }))).toBe('notAllowed')
+  })
+  it('an owner and a founder can add an owner', async () => {
+    await addStaff('h1', { name: 'Z', role: 'owner', pin: '2580' }, ctx)
+    await addStaff('h1', { name: 'Z2', role: 'owner', pin: '2580' }, { ...ctx, role: 'founder' })
+    expect(h.batches).toHaveLength(2)
+  })
+  it('a manager cannot reset an owner PIN but can reset reception', async () => {
+    expect(await code(resetStaffPin('h1', 'own', '9081', { ...mgr, staffList: list }))).toBe('ownerOnly')
+    expect(h.batches).toHaveLength(0)
+    await resetStaffPin('h1', 'r1', '9081', { ...mgr, staffList: list })
+    expect(h.batches).toHaveLength(1)
+  })
+  it('resetting a PIN needs the staff list to know the target role', async () => {
+    expect(await code(resetStaffPin('h1', 'r1', '9081', ctx))).toBe('missingArgs')
+  })
+  it('a manager cannot deactivate an owner', async () => {
+    const two = [...list, { id: 'o2', name: 'O2', role: 'owner' }]
+    expect(await code(setStaffActive('h1', 'own', false, { ...mgr, staffList: two }))).toBe('ownerOnly')
+    expect(h.batches).toHaveLength(0)
+  })
+  it('refuses deactivating yourself, but a manager can deactivate reception', async () => {
+    expect(await code(setStaffActive('h1', 'own', false, { ...ctx, staffList: [...list, { id: 'o2', name: 'O2', role: 'owner' }] }))).toBe('selfDeactivate')
+    expect(await code(setStaffActive('h1', 'm1', false, { ...mgr, staffList: list }))).toBe('selfDeactivate')
+    expect(h.batches).toHaveLength(0)
+    await setStaffActive('h1', 'r1', false, { ...mgr, staffList: list })
+    expect(h.batches).toHaveLength(1)
   })
 })

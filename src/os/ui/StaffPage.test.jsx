@@ -125,8 +125,53 @@ describe('StaffPage', () => {
 
   it('shows the last-owner refusal as text', async () => {
     h.setStaffActive.mockRejectedValue(fail('lastOwner'))
+    h.staff = [...h.staff, { id: 'zed', name: 'Zed', role: 'owner' }]
     render(<StaffPage />)
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Deactivate Ola' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Deactivate Zed' })))
     expect(screen.getByRole('alert')).toHaveTextContent(/last active owner/i)
+  })
+})
+
+describe('StaffPage owner rules and practice mode', () => {
+  it('is blocked in practice mode with a clear message and no forms', () => {
+    h.session = { ...h.session, practice: true }
+    render(<StaffPage />)
+    expect(screen.getByText(/not available in practice mode/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Name')).toBeNull()
+    expect(screen.queryByText('Ada')).toBeNull()
+  })
+  it('passes the acting role to the actions', async () => {
+    render(<StaffPage />)
+    fill('Name', 'Bola')
+    fill('PIN (4 to 6 digits)', '2580')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add staff' })))
+    expect(h.addStaff.mock.calls[0][2]).toMatchObject({ role: 'owner' })
+  })
+  it('a manager cannot choose the owner role, and owner rows cannot be changed', () => {
+    h.session = { hotelId: 'h1', deviceRole: 'owner', staff: { id: 'm1', name: 'Mo', role: 'manager' } }
+    render(<StaffPage />)
+    const role = screen.getByLabelText('Role')
+    expect([...role.options].map((o) => o.value)).toEqual(['reception', 'manager'])
+    expect(screen.getByRole('button', { name: 'Reset PIN for Ola' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Deactivate Ola' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Reset PIN for Ada' })).toBeEnabled()
+    expect(screen.getByText(/only an owner can change an owner/i)).toBeInTheDocument()
+  })
+  it('an owner can choose the owner role', () => {
+    render(<StaffPage />)
+    expect([...screen.getByLabelText('Role').options].map((o) => o.value)).toEqual(['reception', 'manager', 'owner'])
+  })
+  it('you cannot deactivate yourself', () => {
+    render(<StaffPage />)
+    expect(screen.getByRole('button', { name: 'Deactivate Ola' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Deactivate Ada' })).toBeEnabled()
+  })
+  it('shows the refusal from the action as text', async () => {
+    h.addStaff.mockRejectedValue(fail('ownerOnly'))
+    render(<StaffPage />)
+    fill('Name', 'Bola')
+    fill('PIN (4 to 6 digits)', '2580')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add staff' })))
+    expect(screen.getByRole('alert')).toHaveTextContent(/only an owner/i)
   })
 })
