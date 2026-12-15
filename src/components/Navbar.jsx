@@ -105,7 +105,7 @@ function Navbar() {
           {/* Right actions */}
           <div className="flex flex-none items-center gap-1 sm:gap-2">
             <Link
-              to="/dashboard"
+              to="/host"
               className="hidden rounded-full px-4 py-2 text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-100 md:block"
             >
               Become a host
@@ -209,7 +209,7 @@ function Navbar() {
 
           <ul className="divide-y divide-neutral-100">
             <li>
-              <Link to="/dashboard" className="block py-3 text-sm font-medium text-neutral-900">
+              <Link to="/host" className="block py-3 text-sm font-medium text-neutral-900">
                 Become a host
               </Link>
             </li>
