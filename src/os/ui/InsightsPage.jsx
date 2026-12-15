@@ -6,13 +6,14 @@ import { useRooms } from '../state/useRooms'
 import { useBookings } from '../state/useBookings'
 import { useLedger } from '../state/useLedger'
 import { useAudit } from '../state/useAudit'
+import { useRoomTypes } from '../state/useRoomTypes'
 import { useNow } from '../state/useNow'
 import { useSyncStatus } from '../state/useSyncStatus'
 import { isManagerRole } from '../domain/roles'
 import { addDays, lagosToday, lagosDayStartMs } from '../domain/dates'
 import { formatNaira } from '../domain/money'
 import {
-  occupancyByWeekday, revenueByDay, compareToSameWeekday, weekdayPattern, staffActivity, historyDays,
+  occupancyByWeekday, revenueByDay, revenueByRoomType, compareToSameWeekday, weekdayPattern, staffActivity, historyDays,
 } from '../domain/insights'
 import { t } from '../i18n/t'
 
@@ -48,14 +49,18 @@ function InsightsBody({ hotelId }) {
   const { bookings, loading: bookingsLoading, error: bookingsError } = useBookings(hotelId)
   const { entries, loading: ledgerLoading, error: ledgerError } = useLedger(hotelId, { sinceMs })
   const { entries: audit, loading: auditLoading, error: auditError } = useAudit(hotelId, { sinceMs: auditSince })
+  const { types, loading: typesLoading } = useRoomTypes(hotelId)
+  const typeSince = useMemo(() => lagosDayStartMs(addDays(today, -29)), [today])
+  const { entries: typeEntries, loading: typeLedgerLoading, error: typeLedgerError } = useLedger(hotelId, { sinceMs: typeSince })
   const names = useStaffNames(hotelId)
   const sync = useSyncStatus()
   // useRooms exposes no error field, so a rooms failure cannot be shown here.
-  const failed = !!(bookingsError || ledgerError || auditError)
-  const loading = roomsLoading || bookingsLoading || ledgerLoading || auditLoading
+  const failed = !!(bookingsError || ledgerError || auditError || typeLedgerError)
+  const loading = roomsLoading || bookingsLoading || ledgerLoading || auditLoading || typesLoading || typeLedgerLoading
 
   const money = useMemo(() => revenueByDay(entries, { today, days: 14 }), [entries, today])
   const compare = useMemo(() => compareToSameWeekday(entries, { today }), [entries, today])
+  const byType = useMemo(() => revenueByRoomType(typeEntries, bookings, rooms, types, { today }), [typeEntries, bookings, rooms, types, today])
   const occupancy = useMemo(() => occupancyByWeekday(bookings, rooms, { today }), [bookings, rooms, today])
   const history = useMemo(() => historyDays(bookings, today), [bookings, today])
   const pattern = useMemo(() => weekdayPattern(occupancy, { historyDays: history }), [occupancy, history])
@@ -103,6 +108,24 @@ function InsightsBody({ hotelId }) {
               ? t('insights.compareNoBase', { today: formatNaira(compare.todayKobo) })
               : t('insights.compareFull', { today: formatNaira(compare.todayKobo), lastWeek: formatNaira(compare.lastWeekKobo) })}
         </p>
+      </section>
+
+      <section aria-labelledby="ins-type">
+        <h2 id="ins-type" className="text-lg font-semibold text-gray-900">{t('insights.byType')}</h2>
+        {byType.length === 0 ? (
+          <p className="mt-1 text-sm text-gray-800">{t('insights.noByType')}</p>
+        ) : (
+          <>
+            <ul className="mt-2 space-y-1 text-sm text-gray-900">
+              {byType.map((r) => (
+                <li key={r.typeId ?? 'unassigned'}>
+                  {t('insights.byTypeRow', { type: r.name ?? t('insights.unassigned'), verified: formatNaira(r.verifiedKobo), reported: formatNaira(r.reportedKobo) })}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-gray-700">{t('insights.byTypeNote')}</p>
+          </>
+        )}
       </section>
 
       <section aria-labelledby="ins-occ">

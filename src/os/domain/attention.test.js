@@ -103,4 +103,27 @@ describe('attentionItems', () => {
     })
     expect(items.map((i) => i.id)).toEqual(['payment:older', 'payment:old', 'overstay:over', 'ooo:7', 'payment:new'])
   })
+
+  describe('closed shift cash differences', () => {
+    const shift = (id, counted, expected, agoMs, extra = {}) => ({ id, status: 'closed', countedCashKobo: counted, expectedCashKobo: expected, closedAt: NOW - agoMs, ...extra })
+
+    it('flags a short count as high and an over count as normal', () => {
+      const items = run({ shifts: [shift('s1', 9000, 10000, 2 * H), shift('s2', 11000, 10000, 3 * H)] })
+      expect(items.map((i) => [i.id, i.severity, i.group, i.titleKey, i.params.amountKobo, i.link])).toEqual([
+        ['shift:s1', 'high', 'financial', 'attention.shiftShort', 1000, 'shift'],
+        ['shift:s2', 'normal', 'financial', 'attention.shiftOver', 1000, 'shift'],
+      ])
+    })
+
+    it('ignores matching counts, open shifts, old shifts and shifts with missing numbers', () => {
+      expect(run({
+        shifts: [
+          shift('ok', 10000, 10000, H),
+          shift('open', 1, 2, H, { status: 'open' }),
+          shift('old', 1, 2, 8 * 24 * H),
+          shift('bad', undefined, 2, H),
+        ],
+      })).toEqual([])
+    })
+  })
 })

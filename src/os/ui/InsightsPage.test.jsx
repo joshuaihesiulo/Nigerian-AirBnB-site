@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 
 // Monday 2026-12-14, noon in Lagos.
 const NOW = Date.parse('2026-12-14T11:00:00Z')
-const h = vi.hoisted(() => ({ role: 'manager', rooms: [], bookings: [], entries: [], audit: [], error: null, offline: false }))
+const h = vi.hoisted(() => ({ role: 'manager', rooms: [], bookings: [], entries: [], audit: [], types: [], error: null, offline: false }))
 
 vi.mock('firebase/firestore', () => ({
   getDocs: async () => ({ docs: [{ id: 's1', data: () => ({ name: 'Ada' }) }] }),
@@ -15,6 +15,7 @@ vi.mock('../state/useRooms', () => ({ useRooms: () => ({ rooms: h.rooms, loading
 vi.mock('../state/useBookings', () => ({ useBookings: () => ({ bookings: h.bookings, loading: false, error: h.error }) }))
 vi.mock('../state/useLedger', () => ({ useLedger: () => ({ entries: h.entries, loading: false }) }))
 vi.mock('../state/useAudit', () => ({ useAudit: () => ({ entries: h.audit, loading: false }) }))
+vi.mock('../state/useRoomTypes', () => ({ useRoomTypes: () => ({ types: h.types, loading: false }) }))
 vi.mock('../state/useSyncStatus', () => ({ useSyncStatus: () => ({ offline: h.offline }) }))
 vi.mock('../state/useNow', () => ({ useNow: () => NOW }))
 
@@ -30,11 +31,26 @@ beforeEach(() => {
   h.bookings = []
   h.entries = []
   h.audit = []
+  h.types = []
   h.error = null
   h.offline = false
 })
 
 describe('InsightsPage', () => {
+  it('shows money by room type from recorded payments', () => {
+    h.types = [{ id: 't1', name: 'Deluxe' }]
+    h.rooms = [{ id: 'r1', number: '1', status: 'vacant_clean', typeId: 't1' }]
+    h.bookings = [{ id: 'b1', roomId: 'r1', arrival: '2026-12-13', departure: '2026-12-15', status: 'in_house' }]
+    h.entries = [{ id: 'p1', kind: 'payment', method: 'cash', amountKobo: 2500000, bookingId: 'b1', clientAt: NOW - 3600000 }]
+    view()
+    expect(screen.getByText('Deluxe: ₦25,000 verified, ₦0 reported')).toBeInTheDocument()
+  })
+
+  it('says so when there is no money by room type', () => {
+    view()
+    expect(screen.getByText('No payments recorded in the last 30 days.')).toBeInTheDocument()
+  })
+
   it('shows an empty state in every section for an empty hotel, without NaN', () => {
     const { container } = view()
     expect(screen.getByText('No payments recorded in the last 14 days.')).toBeInTheDocument()

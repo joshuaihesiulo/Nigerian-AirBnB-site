@@ -11,6 +11,7 @@ vi.mock('../state/useRooms', () => ({ useRooms: () => ({ rooms: h.rooms, loading
 vi.mock('../state/useBookings', () => ({ useBookings: () => ({ bookings: h.bookings, loading: false }) }))
 vi.mock('../state/useLedger', () => ({ useLedger: () => ({ entries: h.entries, all: h.entries, loading: false }) }))
 vi.mock('../state/useAudit', () => ({ useAudit: () => ({ entries: h.audit, loading: false, error: null }) }))
+vi.mock('../state/useClosedShifts', () => ({ useClosedShifts: () => ({ shifts: [], loading: false, error: null }) }))
 vi.mock('../state/useDevices', () => ({ useDevices: () => ({ devices: h.devices, labels: {}, loading: false }) }))
 vi.mock('../state/useSyncStatus', () => ({ useSyncStatus: () => h.sync }))
 vi.mock('../state/metricsActions', () => ({ recordHotelNowOpen: (...a) => h.opened(...a) }))

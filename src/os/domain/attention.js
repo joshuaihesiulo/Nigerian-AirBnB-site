@@ -9,6 +9,7 @@ const HOUR = 3600000
 const PAYMENT_HIGH_AFTER_MS = 24 * HOUR
 const DIRTY_AFTER_MS = 4 * HOUR
 const DISCOUNT_WINDOW_MS = 24 * HOUR
+const SHIFT_WINDOW_MS = 7 * 24 * HOUR
 
 const toMs = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : typeof v === 'number' ? v : null)
 
@@ -20,7 +21,7 @@ function compareSince(x, y) {
   return x - y
 }
 
-export function attentionItems({ rooms = [], bookings = [], entries = [], auditEntries = [], now, today }) {
+export function attentionItems({ rooms = [], bookings = [], entries = [], auditEntries = [], shifts = [], now, today }) {
   const items = []
   const refOf = (id) => bookings.find((b) => b.id === id)?.ref ?? id
 
@@ -104,6 +105,22 @@ export function attentionItems({ rooms = [], bookings = [], entries = [], auditE
       params: { ref: a.bookingId ? refOf(a.bookingId) : null, amountKobo: Number.isInteger(a.summary?.amountKobo) ? a.summary.amountKobo : null },
       link: a.bookingId ? `stay/${a.bookingId}` : 'audit',
       sinceMs: a.clientAt,
+    })
+  }
+
+  // A closed till shift whose counted cash differs from what was expected (last 7 days).
+  for (const s of shifts) {
+    if (s.status !== 'closed' || !Number.isInteger(s.countedCashKobo) || !Number.isInteger(s.expectedCashKobo)) continue
+    const diff = s.countedCashKobo - s.expectedCashKobo
+    if (diff === 0 || !(s.closedAt >= now - SHIFT_WINDOW_MS)) continue
+    items.push({
+      id: `shift:${s.id}`,
+      group: 'financial',
+      severity: diff < 0 ? 'high' : 'normal',
+      titleKey: diff < 0 ? 'attention.shiftShort' : 'attention.shiftOver',
+      params: { amountKobo: Math.abs(diff) },
+      link: 'shift',
+      sinceMs: s.closedAt,
     })
   }
 

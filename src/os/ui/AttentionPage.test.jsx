@@ -4,13 +4,14 @@ import { MemoryRouter } from 'react-router-dom'
 
 const NOW = Date.parse('2026-12-14T12:00:00Z')
 const H = 3600000
-const h = vi.hoisted(() => ({ role: 'manager', rooms: [], bookings: [], entries: [], audit: [], error: null, offline: false }))
+const h = vi.hoisted(() => ({ role: 'manager', rooms: [], bookings: [], entries: [], audit: [], shifts: [], error: null, offline: false }))
 
 vi.mock('../state/SessionContext', () => ({ useSession: () => ({ hotelId: 'h1', staff: { id: 's', role: h.role } }) }))
 vi.mock('../state/useRooms', () => ({ useRooms: () => ({ rooms: h.rooms, loading: false }) }))
 vi.mock('../state/useBookings', () => ({ useBookings: () => ({ bookings: h.bookings, loading: false, error: h.error }) }))
 vi.mock('../state/useLedger', () => ({ useLedger: () => ({ entries: h.entries, loading: false }) }))
 vi.mock('../state/useAudit', () => ({ useAudit: () => ({ entries: h.audit, loading: false }) }))
+vi.mock('../state/useClosedShifts', () => ({ useClosedShifts: () => ({ shifts: h.shifts, loading: false, error: null }) }))
 vi.mock('../state/useSyncStatus', () => ({ useSyncStatus: () => ({ offline: h.offline }) }))
 vi.mock('../state/useNow', () => ({ useNow: () => NOW }))
 
@@ -24,6 +25,7 @@ beforeEach(() => {
   h.bookings = []
   h.entries = []
   h.audit = []
+  h.shifts = []
   h.error = null
   h.offline = false
 })
@@ -53,6 +55,13 @@ describe('AttentionPage', () => {
     expect(screen.getByRole('link', { name: 'Payment of ₦20,000 by Transfer is waiting for a check (30 h old)' })).toHaveAttribute('href', '/payments')
     expect(screen.getByRole('link', { name: /FD-0001 was due to leave on 13 Dec 2026/ })).toHaveAttribute('href', '/stay/b1')
     expect(screen.getByRole('link', { name: 'Room 7 is out of order' })).toHaveAttribute('href', '/board')
+  })
+
+  it('lists a short till shift as a high priority money item linking to the shift page', () => {
+    h.shifts = [{ id: 's1', status: 'closed', countedCashKobo: 900000, expectedCashKobo: 1000000, closedAt: NOW - H }]
+    view()
+    expect(screen.getByRole('link', { name: 'A closed till shift was short by ₦1,000' })).toHaveAttribute('href', '/shift')
+    expect(screen.getByText('High priority')).toBeInTheDocument()
   })
 
   it('never says all clear when a listener failed', () => {

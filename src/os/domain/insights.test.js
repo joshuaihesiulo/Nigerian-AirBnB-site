@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  occupancyByWeekday, revenueByDay, compareToSameWeekday, weekdayPattern, staffActivity, historyDays, weekdayOf,
+  occupancyByWeekday, revenueByDay, compareToSameWeekday, weekdayPattern, staffActivity, historyDays, weekdayOf, revenueByRoomType,
 } from './insights'
 import { lagosDayStartMs } from './dates'
 
@@ -212,5 +212,48 @@ describe('staffActivity', () => {
   it('includes the first day of the window and skips entries without a staff id', () => {
     const entries = [a('s1', 'x', '2026-12-08', 0), { id: 'n', action: 'x', clientAt: at(TODAY) }]
     expect(staffActivity(entries, { today: TODAY })).toHaveLength(1)
+  })
+})
+
+describe('revenueByRoomType', () => {
+  const types = [{ id: 't1', name: 'Standard' }, { id: 't2', name: 'Deluxe' }]
+  const rms = [{ id: 'r1', typeId: 't1' }, { id: 'r2', typeId: 't2' }, { id: 'r3' }]
+  const bks = [
+    { id: 'b1', roomId: 'r1' }, { id: 'b2', roomId: 'r2' }, { id: 'b3', roomId: 'r3' }, { id: 'b4', roomId: 'gone' },
+  ]
+  const run = (entries) => revenueByRoomType(entries, bks, rms, types, { today: TODAY })
+
+  it('is empty with no payments', () => {
+    expect(run([])).toEqual([])
+  })
+
+  it('groups verified and reported money by room type, biggest first', () => {
+    const out = run([
+      pay('p1', TODAY, 5000, { bookingId: 'b1', method: 'cash' }),
+      pay('p2', TODAY, 20000, { bookingId: 'b2', method: 'cash' }),
+      pay('p3', '2026-12-10', 3000, { bookingId: 'b1' }),
+    ])
+    expect(out.map((r) => [r.typeId, r.name, r.verifiedKobo, r.reportedKobo])).toEqual([
+      ['t2', 'Deluxe', 20000, 0],
+      ['t1', 'Standard', 5000, 3000],
+    ])
+  })
+
+  it('puts money with no known room type in one unassigned row', () => {
+    const out = run([
+      pay('p1', TODAY, 1000, { bookingId: 'b3', method: 'cash' }),
+      pay('p2', TODAY, 2000, { bookingId: 'b4', method: 'cash' }),
+      pay('p3', TODAY, 4000, { method: 'cash' }),
+    ])
+    expect(out).toEqual([{ typeId: null, name: null, verifiedKobo: 7000, reportedKobo: 0 }])
+  })
+
+  it('leaves out reversed payments and payments outside the window', () => {
+    const out = run([
+      pay('p1', TODAY, 5000, { bookingId: 'b1', method: 'cash' }),
+      { id: 'rev', kind: 'reversal', targetId: 'p1', amountKobo: 5000, clientAt: at(TODAY) },
+      pay('old', '2026-10-01', 9000, { bookingId: 'b2', method: 'cash' }),
+    ])
+    expect(out).toEqual([])
   })
 })

@@ -96,6 +96,33 @@ export function revenueByDay(entries, { today, days = 14 }) {
   return rows
 }
 
+/**
+ * Payments over the last `days` Lagos days grouped by the room type of the booking's current room.
+ * Money with no booking, room or room type goes to one row with typeId null. Reversed and rejected
+ * payments are left out. Rows with no money are not returned; biggest total first.
+ */
+export function revenueByRoomType(entries, bookings, rooms, roomTypes, { today, days = 30 }) {
+  const fromMs = lagosDayStartMs(addDays(today, -(days - 1)))
+  const toMs = lagosDayEndMs(today)
+  const roomOf = new Map(bookings.map((b) => [b.id, b.roomId]))
+  const typeOfRoom = new Map(rooms.map((r) => [r.id, r.typeId]))
+  const nameOf = new Map(roomTypes.map((t) => [t.id, t.name]))
+  const rows = new Map()
+  for (const e of entries) {
+    if (e.kind !== 'payment' || !(e.clientAt >= fromMs && e.clientAt < toMs)) continue
+    const status = paymentStatus(e, entries)
+    const verified = status === 'verified'
+    if (!verified && status !== 'reported' && status !== 'disputed') continue
+    const typeId = e.bookingId ? typeOfRoom.get(roomOf.get(e.bookingId)) : undefined
+    const key = nameOf.has(typeId) ? typeId : null
+    if (!rows.has(key)) rows.set(key, { typeId: key, name: key === null ? null : nameOf.get(key), verifiedKobo: 0, reportedKobo: 0 })
+    const row = rows.get(key)
+    if (verified) row.verifiedKobo += e.amountKobo
+    else row.reportedKobo += e.amountKobo
+  }
+  return [...rows.values()].sort((a, b) => b.verifiedKobo + b.reportedKobo - (a.verifiedKobo + a.reportedKobo))
+}
+
 /** Money received today against the same weekday last week (verified plus reported). */
 export function compareToSameWeekday(entries, { today }) {
   const rows = revenueByDay(entries, { today, days: 8 })

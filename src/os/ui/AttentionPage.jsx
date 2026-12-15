@@ -5,6 +5,7 @@ import { useRooms } from '../state/useRooms'
 import { useBookings } from '../state/useBookings'
 import { useLedger } from '../state/useLedger'
 import { useAudit } from '../state/useAudit'
+import { useClosedShifts } from '../state/useClosedShifts'
 import { useNow } from '../state/useNow'
 import { useSyncStatus } from '../state/useSyncStatus'
 import { isManagerRole } from '../domain/roles'
@@ -42,14 +43,16 @@ function AttentionBody({ hotelId }) {
   const { bookings, loading: bookingsLoading, error: bookingsError } = useBookings(hotelId)
   const { entries, loading: ledgerLoading, error: ledgerError } = useLedger(hotelId, { sinceMs: ledgerSince })
   const { entries: auditEntries, loading: auditLoading, error: auditError } = useAudit(hotelId, { sinceMs: auditSince })
+  const shiftsSince = useMemo(() => lagosDayStartMs(addDays(today, -7)), [today])
+  const { shifts, loading: shiftsLoading, error: shiftsError } = useClosedShifts(hotelId, shiftsSince)
   const sync = useSyncStatus()
   // useRooms exposes no error field, so a rooms failure cannot be shown here.
-  const failed = !!(bookingsError || ledgerError || auditError)
-  const loading = roomsLoading || bookingsLoading || ledgerLoading || auditLoading
+  const failed = !!(bookingsError || ledgerError || auditError || shiftsError)
+  const loading = roomsLoading || bookingsLoading || ledgerLoading || auditLoading || shiftsLoading
 
   const items = useMemo(
-    () => attentionItems({ rooms, bookings, entries, auditEntries, now, today }),
-    [rooms, bookings, entries, auditEntries, now, today],
+    () => attentionItems({ rooms, bookings, entries, auditEntries, shifts, now, today }),
+    [rooms, bookings, entries, auditEntries, shifts, now, today],
   )
   const refById = useMemo(() => new Map(bookings.map((b) => [b.id, b.ref ?? b.id])), [bookings])
   const numberById = useMemo(() => new Map(rooms.map((r) => [r.id, r.number ?? r.id])), [rooms])

@@ -7,6 +7,7 @@ import { useBookings } from '../state/useBookings'
 import { useLedger } from '../state/useLedger'
 import { useDevices } from '../state/useDevices'
 import { useAudit } from '../state/useAudit'
+import { useClosedShifts } from '../state/useClosedShifts'
 import { useSyncStatus } from '../state/useSyncStatus'
 import { useNow } from '../state/useNow'
 import { recordHotelNowOpen } from '../state/metricsActions'
@@ -51,6 +52,8 @@ export function HotelNow() {
   // Start of yesterday is always at or before 24 hours ago (discount rule of the attention list).
   const auditSince = useMemo(() => lagosDayStartMs(addDays(today, -1)), [today])
   const { entries: auditEntries } = useAudit(hotelId, { sinceMs: auditSince })
+  const shiftsSince = useMemo(() => lagosDayStartMs(addDays(today, -7)), [today])
+  const { shifts } = useClosedShifts(hotelId, shiftsSince)
   const sync = useSyncStatus()
 
   // Counted once per visit, for the whole hotel (never per person).
@@ -65,8 +68,8 @@ export function HotelNow() {
   )
 
   const attention = useMemo(
-    () => attentionItems({ rooms, bookings, entries, auditEntries, now, today }).length,
-    [rooms, bookings, entries, auditEntries, now, today],
+    () => attentionItems({ rooms, bookings, entries, auditEntries, shifts, now, today }).length,
+    [rooms, bookings, entries, auditEntries, shifts, now, today],
   )
 
   const me = auth.currentUser?.uid
